@@ -111,6 +111,7 @@ export default defineEntity({
       { key: 'counts', label: 'Counts toward the level goal', type: 'bool' },
       { key: 'signal', label: 'Signal name', type: 'text' },
       { key: 'color', label: 'Color', type: 'color' },
+      { key: 'glow', label: 'Glow when filled', type: 'color' },
     ],
   },
 })

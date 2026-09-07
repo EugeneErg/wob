@@ -255,4 +255,36 @@ const draw = async (path, props) => {
     missing.length ? `нет: ${missing.join(', ')}` : `${allEntities().length} кнопок`)
 }
 
+// --- доступность полей автору --------------------------------------------------
+// Импортёр может положить в уровень что угодно, а автор руками — только то, что
+// открыто в инспекторе. Разница между этими двумя множествами и есть ответ на
+// вопрос «сможет ли кто-то сделать такой же уровень сам».
+//
+// Поля, которые правятся не инспектором, а прямо на холсте, перечислены явно:
+// молчаливое исключение здесь означало бы, что проверка ничего не проверяет.
+{
+  const { allEntities } = await server.ssrLoadModule('/src/core/registry.js')
+  const onCanvas = new Set([
+    'points', 'polys',        // контур тянут ручками
+    'x', 'y',                 // перетаскиванием
+    'links',                  // групповой операцией
+    'color', 'fill', 'edge', 'linkColor', 'inner', 'surface', 'panel', 'fireColor',
+  ])
+  // Известный и названный пробел: покадровую анимацию импортёр кладёт, а руками
+  // её задать нечем — для этого нужен редактор дорожек, а не поле.
+  const known = new Set(['picture.anim'])
+
+  const shut = []
+  for (const def of allEntities()) {
+    const props = new Set((def.editor?.props?.(def.defaults()) || []).map((f) => f.key))
+    for (const key of Object.keys(def.defaults())) {
+      const id = `${def.type}.${key}`
+      if (props.has(key) || onCanvas.has(key) || known.has(id)) continue
+      shut.push(id)
+    }
+  }
+  check('всё, что кладёт импортёр, автор может задать и сам', !shut.length,
+    shut.length ? `недоступно: ${shut.join(', ')}` : `кроме названного: ${[...known].join(', ')}`)
+}
+
 await server.close()

@@ -1,5 +1,6 @@
 import { defineEntity } from '../../core/registry.js'
 import { LAYERS } from '../../core/globals.js'
+import { sample, phase } from '../../core/anim.js'
 
 // Картинка — декорация и ничего больше. Тел не заводит, ни с чем не
 // сталкивается, на прогон не влияет.
@@ -27,43 +28,6 @@ import { LAYERS } from '../../core/globals.js'
 const RAD = Math.PI / 180
 const MIN = 8               // меньше этого картинку не ужать: пропадёт из-под курсора
 
-// Значение дорожки в момент t. Дорожка — список пар «секунда, значение»,
-// между точками линейно. Вне списка держим крайние значения: анимация,
-// начинающаяся не с нуля, не должна прыгать в первом кадре.
-function sample(track, t) {
-  if (!track?.length) return null
-  if (t <= track[0][0]) return track[0][1]
-  const last = track[track.length - 1]
-  if (t >= last[0]) return last[1]
-  for (let i = 1; i < track.length; i++) {
-    const [t1, v1] = track[i]
-    if (t > t1) continue
-    const [t0, v0] = track[i - 1]
-    const span = t1 - t0
-    return span > 0 ? v0 + (v1 - v0) * ((t - t0) / span) : v1
-  }
-  return last[1]
-}
-
-// Что анимация делает с картинкой в этот момент.
-//
-// Дорожки складываются с полями, а не заменяют их: автор поставил картинку и
-// задал ей размер, а анимация лишь качает её вокруг этого. Иначе одну и ту же
-// анимацию нельзя было бы повесить на два разных куста.
-function animate(a, t) {
-  if (!a) return null
-  const dur = a.dur || 0
-  const at = dur > 0 && a.loop !== false ? t % dur : t
-  return {
-    dx: sample(a.dx, at) || 0,
-    dy: sample(a.dy, at) || 0,
-    sx: sample(a.sx, at) ?? 1,
-    sy: sample(a.sy, at) ?? 1,
-    rot: sample(a.rot, at) || 0,
-    alpha: sample(a.alpha, at),
-  }
-}
-
 const centerOf = (d) => [d.x + d.w / 2, d.y + d.h / 2]
 
 // Поворот вектора на угол сущности. Пользуемся им в обе стороны: наружу — чтобы
@@ -83,6 +47,26 @@ function corners(d) {
     const [rx, ry] = turn(lx, ly, d.rot || 0)
     return [cx + rx, cy + ry]
   })
+}
+
+// Что анимация делает с картинкой в этот момент.
+//
+// Дорожки складываются с полями, а не заменяют их: автор поставил картинку и
+// задал ей размер, а анимация лишь качает её вокруг этого.
+//
+// Сам разбор таблицы лежит в core/anim.js: он ничего не знает про картинки и
+// нужен ещё и дорожке, которая двигает привязанное к ней.
+function animate(a, t) {
+  if (!a) return null
+  const at = phase(t, a.dur, a.loop)
+  return {
+    dx: sample(a.dx, at) || 0,
+    dy: sample(a.dy, at) || 0,
+    sx: sample(a.sx, at) ?? 1,
+    sy: sample(a.sy, at) ?? 1,
+    rot: sample(a.rot, at) || 0,
+    alpha: sample(a.alpha, at),
+  }
 }
 
 export default defineEntity({

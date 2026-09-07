@@ -186,6 +186,25 @@
             </div>
           </template>
           <!--
+            Несколько картинок. У частиц их набор: каждая берёт одну по своему
+            номеру, и одной обойтись нельзя — иначе весь дым состоит из одного
+            и того же клубка.
+          -->
+          <template v-else-if="f.type === 'media-list'">
+            <div class="media">
+              <div v-if="(inspected.data[f.key] || []).length" class="media-row">
+                <div v-for="(src, i) in inspected.data[f.key]" :key="i" class="media-cell">
+                  <img :src="src" class="thumb small" alt="" />
+                  <button class="btn ghost small" @click="dropMedia(f.key, i)">×</button>
+                </div>
+              </div>
+              <button class="btn small" :disabled="mediaBusy" @click="addMedia(f.key)">
+                {{ mediaBusy ? 'Uploading…' : 'Add a picture' }}
+              </button>
+              <p v-if="mediaError" class="sub err">{{ mediaError }}</p>
+            </div>
+          </template>
+          <!--
             Выпадающий список. Его не было вовсе, хотя тип поля объявлен и
             используется: у жидкости вещество выбиралось из готового набора, а
             инспектор проваливался в ветку по умолчанию и рисовал текстовое
@@ -847,6 +866,33 @@ async function chooseMedia(key) {
   }
 }
 
+async function addMedia(key) {
+  if (!inspected.value) return
+  mediaError.value = ''
+  if (session.status !== 'signed-in') {
+    mediaError.value = 'Sign in to upload pictures — they are kept in your account, not in this browser.'
+    return
+  }
+  mediaBusy.value = true
+  try {
+    const url = await pickMedia({ kind: 'image' })
+    if (url) {
+      inspected.value.data[key] = [...(inspected.value.data[key] || []), url]
+      touched()
+    }
+  } catch (e) {
+    mediaError.value = e?.message || 'Could not upload that file'
+  } finally {
+    mediaBusy.value = false
+  }
+}
+
+function dropMedia(key, i) {
+  if (!inspected.value) return
+  inspected.value.data[key] = (inspected.value.data[key] || []).filter((_, k) => k !== i)
+  touched()
+}
+
 function clearMedia(key) {
   if (!inspected.value) return
   inspected.value.data[key] = ''
@@ -955,6 +1001,10 @@ function leave() { save(); emit('back') }
   background: #0d151a; border: 1px solid #2c3d47; border-radius: 4px;
 }
 .media-btns { display: flex; gap: 6px; }
+.media-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.media-cell { position: relative; width: 52px; }
+.media-cell .thumb.small { width: 52px; height: 40px; }
+.media-cell .btn { position: absolute; top: -4px; right: -4px; padding: 0 5px !important; line-height: 16px; }
 .media-btns .btn { flex: 1; }
 .listrow {
   display: flex; align-items: center; gap: 8px; margin-bottom: 6px;

@@ -154,6 +154,7 @@ export default defineEntity({
     deleteHandles: () => false,
 
     props: () => [
+      { key: 'srcs', label: 'Pictures', type: 'media-list' },
       { key: 'count', label: 'How many at once', type: 'range', min: 0, max: 200, step: 1 },
       { key: 'size', label: 'Picture size, px', type: 'number', min: 1, max: 2000, step: 1 },
       { key: 'lifeMin', label: 'Life, shortest', type: 'range', min: 0.1, max: 30, step: 0.1 },
@@ -168,6 +169,8 @@ export default defineEntity({
       { key: 'scaleMin', label: 'Size, smallest', type: 'range', min: 0.05, max: 8, step: 0.05 },
       { key: 'scaleMax', label: 'Size, largest', type: 'range', min: 0.05, max: 8, step: 0.05 },
       { key: 'finalScale', label: 'Size at the end (−1 = unchanged)', type: 'range', min: -1, max: 8, step: 0.05 },
+      { key: 'rotMin', label: 'Initial turn, from °', type: 'range', min: -180, max: 180, step: 5 },
+      { key: 'rotMax', label: 'Initial turn, to °', type: 'range', min: -180, max: 180, step: 5 },
       { key: 'spinMin', label: 'Spin, slowest (turns/s)', type: 'range', min: -8, max: 8, step: 0.1 },
       { key: 'spinMax', label: 'Spin, fastest', type: 'range', min: -8, max: 8, step: 0.1 },
       { key: 'fade', label: 'Fade out', type: 'bool' },
