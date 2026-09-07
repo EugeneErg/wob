@@ -45,6 +45,8 @@ import { svgPoint } from '../core/svgPoint.js'
 import { Run, replayOf, PLAY, REPLAY } from '../core/run.js'
 import { Scrubber } from '../core/scrub.js'
 import { gapAt } from '../core/splits.js'
+import { initialView, clampView } from '../core/camera.js'
+import { Audible } from '../core/audio.js'
 import { settings } from '../core/settings.js'
 import { UP } from '../core/input.js'
 import SvgScene from './SvgScene.js'
@@ -79,6 +81,8 @@ const shapes = shallowRef([])
 // — whichever run's world is on screen right now.
 const run = shallowRef(null)
 const scrub = shallowRef(null)
+// Звук живёт столько же, сколько холст: уровень закрыли — замолчал.
+const audio = new Audible()
 // The ghost run. It advances by the same ticks as the main one, so the gap is
 // measured in ticks rather than in seconds off a clock.
 // Previewing the past during a live game.
@@ -112,15 +116,10 @@ let scroll = { x: 0, y: 0 }
 let held = false
 
 function setupCamera() {
-  const cw = Math.min(props.level.camera?.w || 1600, w.value)
-  const chh = Math.min(props.level.camera?.h || 900, h.value)
-  cam.value = { x: (w.value - cw) / 2, y: (h.value - chh) / 2, w: cw, h: chh }
-  clampCam()
+  cam.value = initialView({ ...props.level, width: w.value, height: h.value })
 }
 function clampCam() {
-  const c = cam.value
-  c.x = w.value <= c.w ? (w.value - c.w) / 2 : Math.max(0, Math.min(w.value - c.w, c.x))
-  c.y = h.value <= c.h ? (h.value - c.h) / 2 : Math.max(0, Math.min(h.value - c.h, c.y))
+  cam.value = clampView(cam.value, { width: w.value, height: h.value })
 }
 function edgePush(e) {
   if (!held || !svg.value) { scroll = { x: 0, y: 0 }; return }
@@ -281,6 +280,20 @@ function loop(t) {
     const ticks = r.frame(elapsed * (props.mode === REPLAY ? props.speed : 1), cam.value)
     if (ticks) {
       shapes.value = r.world.scene()
+      // Уровень может предложить, куда смотреть: вступительный облёт, показ
+      // открывшейся двери. Слушаем, только пока зритель не взялся за камеру
+      // сам — отнимать у него мышь посреди игры нельзя. То же правило, что у
+      // дорожки камеры в повторе.
+      // Звук: сверяем объявленное с тем, что уже играет. На паузе и на
+      // перемотке глушим, не забывая, что звучало, — иначе после них музыка
+      // начиналась бы заново, а не продолжалась.
+      audio.mute(props.paused || !!scrub.value?.busy)
+      audio.apply(r.world.sounds, elapsed)
+
+      const want = props.mode === REPLAY ? null : r.world.view
+      if (want && !scroll.x && !scroll.y) {
+        cam.value = clampView(want, { width: w.value, height: h.value })
+      }
       if (props.mode === REPLAY) {
         trackGhost(); followCamera()
         // The ladder of snapshots is built up during ordinary watching: the
@@ -340,7 +353,7 @@ onMounted(() => {
   last = performance.now(); fpsAt = last
   raf = requestAnimationFrame(loop)
 })
-onBeforeUnmount(() => { cancelAnimationFrame(raf); off?.(); offGhost?.() })
+onBeforeUnmount(() => { cancelAnimationFrame(raf); off?.(); offGhost?.(); audio.stopAll() })
 
 watch(() => props.record, () => { build(); setupCamera() })
 

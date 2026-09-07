@@ -35,6 +35,10 @@ export class DistanceConstraints {
       const d = Math.hypot(dx, dy) || 1e-9
       const nx = dx / d, ny = dy / d
       const C = d - l.rest
+      // Верёвка держит, но не распирает. Провисшая не делает ничего — ни
+      // коррекции, ни натяжения: это единственное, чем она отличается от
+      // пружины, и разница ровно в знаке C.
+      if (l.rope && C < 0) { l.lambda = 0; continue }
       const alpha = inv / l.spring
       const dl = (-C - alpha * l.lambda) / (w + alpha)
       l.lambda += dl
@@ -56,6 +60,8 @@ export class DistanceConstraints {
       if (!w) continue
       const dx = X[ib] - X[ia], dy = Y[ib] - Y[ia]
       const d = Math.hypot(dx, dy) || 1e-9
+      // Провисшая верёвка не гасит: гасить нечему, концы её не чувствуют.
+      if (l.rope && d < l.rest) continue
       const nx = dx / d, ny = dy / d
       const vrel = (VX[ib] - VX[ia]) * nx + (VY[ib] - VY[ia]) * ny
       const k = l.damping * vrel

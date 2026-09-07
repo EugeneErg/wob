@@ -1,6 +1,7 @@
 import { defineEntity } from '../../core/registry.js'
 import { clamp, closestOnSegment } from '../../core/geom.js'
 import { LAYERS, EVENTS } from '../../core/globals.js'
+import { toggleLinks, forgetLink, syncLinks } from '../peer-links.js'
 
 // Игровой шар.
 // Глобально: attachable = true только когда шар уже часть конструкции.
@@ -15,15 +16,43 @@ import { LAYERS, EVENTS } from '../../core/globals.js'
 //   built — часть конструкции
 
 const other = (l, p) => (l.a === p ? l.b : l.a)
+
+// Взрыв: толчок всему в радиусе, слабеющий к краю. Ничего не ломает сам — рвут
+// связи те же силы, что рвут их обычно.
+function blast(ctx, p, data) {
+  const r = data.blastRadius || 0
+  const f = data.blastForce || 0
+  if (r <= 0 || f === 0) return
+  for (const q of ctx.query((x) => x !== p && !x.pinned)) {
+    const dx = q.x - p.x, dy = q.y - p.y
+    const d = Math.hypot(dx, dy)
+    if (d > r) continue
+    const k = (1 - d / r) * f
+    const nx = d > 1e-6 ? dx / d : 0
+    const ny = d > 1e-6 ? dy / d : -1
+    ctx.addImpulse(q, nx * k, ny * k)
+  }
+}
+
+// Ободом, а не только серединой: шар налетает на шип краем.
+//
+// Я пробовал щупать чуть внутри обода, чтобы в отчёте стало меньше потерь. Это
+// сломало главный случай: шар, лежащий на шипах, переставал гибнуть, — а лежать
+// на шипах и есть то, ради чего они бывают. Число в отчёте — плохая причина
+// менять правило.
+const RIM = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
+function touches(probe, ctx, p) {
+  for (const [dx, dy] of RIM) {
+    if (probe.call(ctx, p.x + dx * p.radius, p.y + dy * p.radius)) return true
+  }
+  return false
+}
+const touchesDeadly = (ctx, p) => touches(ctx.deadlyAt, ctx, p)
 const llen = (l) => Math.hypot(l.a.x - l.b.x, l.a.y - l.b.y) || 1e-9
 
-export default defineEntity({
-  type: 'game-ball',
-  title: 'Game ball',
-  z: LAYERS.body,
-  icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/><circle cx="9.7" cy="10.5" r="2" fill="#fff"/><circle cx="14.3" cy="10.5" r="2" fill="#fff"/></svg>',
-
-  defaults: () => ({
+// Набор полей нового шара. Он же — то, что возвращает создание в редакторе:
+// раньше список был выписан там второй раз и успел разойтись с этим.
+const blank = () => ({
     x: 0, y: 0,
     r: 13,          // свободный
     builtR: 13,     // в конструкции
@@ -33,22 +62,64 @@ export default defineEntity({
     sleepMass: 1,   // спящий
     opacity: 1,
     anchorable: true, // можно ли цепляться к нему самому
+    // Закреплённый шар — это якорь: он никуда не идёт и к нему можно лепить
+    // связи с самого начала, не дожидаясь, пока он войдёт в конструкцию.
+    static: false,
     asleep: false,    // спит: игроку недоступен, будит касание конструкции
     minLinks: 2,
     maxLinks: 3,
+    // Связи, с которыми уровень начинается: id других игровых шаров. Это
+    // начальное условие, а не постоянное правило — см. peer-links.js.
+    links: [],
     range: 165,
     jump: 470,
-    speed: 95,
+    speed: 95,        // ход по земле
+    climbSpeed: 95,   // ход по конструкции — это разные умения
+    walkForce: 1400,  // с какой силой толкается: можно ходить и ничего не двигать
     dropMax: 190,
+    // Связь описывается шаром, который её тянет. Пружина держит расстояние в
+    // обе стороны, верёвка — только не даёт разойтись.
+    linkSpring: 1600,
+    // Длина покоя связи. Ноль — «сколько получилось»: связь запоминает то
+    // расстояние, на котором шары оказались при сцепке, и держит его.
+    //
+    // Заданная длина ведёт себя иначе и заметно: свежая связь стягивает шары к
+    // ней, и конструкция сама подбирается в правильную сетку, а не остаётся
+    // такой, какой её накидали. Это не мелочь настройки, а то, как постройка
+    // выглядит и держится.
+    linkRest: 0,
+    linkDamping: 0.25,
+    linkBreak: 26000,
+    linkRope: false,
+    // Огонь. burnTime = 0 — шар не горит вовсе. Загорается от любого жара
+    // рядом: от очага, от горящего соседа, от чего угодно с жаром — кто
+    // именно жжёт, шару знать не нужно.
+    burnTime: 0,
+    fireLinks: true,     // огонь идёт по связям, а не только по воздуху
+    blastRadius: 0,      // догорев, толкает всё в этом радиусе
+    blastForce: 0,       // с какой силой, px/с в середине взрыва
+    fireColor: '#ff9a3c',
+    // Будит спящих в этом радиусе. Ноль — никого не будит.
+    wakeDist: 0,
     color: '#e2704a',
     linkColor: '#f0b48c',
-  }),
+  })
+
+export default defineEntity({
+  type: 'game-ball',
+  title: 'Game ball',
+  z: LAYERS.body,
+  icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/><circle cx="9.7" cy="10.5" r="2" fill="#fff"/><circle cx="14.3" cy="10.5" r="2" fill="#fff"/></svg>',
+
+  defaults: blank,
+
 
   spawn(ctx, data) {
     const p = ctx.addPoint({
       x: data.x, y: data.y,
       radius: data.r,
       mass: data.mass ?? 1,
+      pinned: !!data.static,
       restitution: 0.12,
       smoothness: 0.55,
       // спящие живут по обычной физике и толкают друг друга,
@@ -57,8 +128,9 @@ export default defineEntity({
       attachable: false,
     })
     return {
-      p, state: 'free', walk: null, climb: null, links: [], preview: [], ghost: null,
-      asleep: !!data.asleep, hover: false,
+      p, state: 'free', walk: null, climb: null, links: [], pre: new Map(), preview: [], ghost: null,
+      burning: 0,
+      asleep: !!data.asleep, called: false, hover: false,
       cd: 0, dir: ctx.rng.sign(), pause: 0, retreat: 0, look: { x: 0, y: 1 },
       phase: ctx.rng.range(0, Math.PI * 2), rate: ctx.rng.range(3.0, 4.8), gait: 1,
     }
@@ -68,6 +140,128 @@ export default defineEntity({
     const p = rt.p
     rt.links = rt.links.filter((l) => !l.removed)
     if (p.y > ctx.bounds.y + ctx.bounds.h + 400) { ctx.emit('ball:lost'); ctx.despawnSelf(); return }
+
+    // Смертельная поверхность убивает касанием и не разбирает, что шар делал:
+    // конструкция, осевшая на шипы, обязана на них погибнуть, а не повиснуть.
+    // Щупаем середину и обод — шар касается краем раньше, чем центром.
+    if (rt.state !== 'pull' && touchesDeadly(ctx, p)) {
+      ctx.emit('ball:lost')
+      ctx.despawnSelf()
+      return
+    }
+
+    // Поверхность, отцепляющая от конструкции. Так сделаны границы комнаты:
+    // упавшее на пол перестаёт быть частью постройки, иначе обломки висели бы
+    // на ней и после падения.
+    if ((rt.state === 'built' || rt.state === 'climb' || rt.state === 'walk') && p.links.length) {
+      // Ободом, а не одной точкой под шаром: коснуться отцепляющей стены можно
+      // и боком, а щуп в одной точке промахивается мимо пола, на котором шар
+      // лежит.
+      if (touches(ctx.detachingAt, ctx, p)) {
+        for (const l of [...p.links]) ctx.removeLink(l)
+        rt.links = []
+        rt.pre.clear()
+        rt.state = 'free'
+      }
+    }
+
+    // Волна пробуждения по спящей грозди.
+    //
+    // Это НЕ переносная побудка. Главный и единственный вход в пробуждение —
+    // касание конструкции, и он ниже, в ветке спящего. Радиус лишь разносит
+    // уже случившееся: разбудили одного, проснулись соседи, дальше по цепочке.
+    //
+    // Что это именно так, видно по содержимому: радиус есть у тех же видов,
+    // которых кладут спящими (BeautyProduct — 48 спящих, Bit — 32, Pilot — 12),
+    // и его нет ни у одного из тех, кого носят руками — ни у common, ни у Fuse,
+    // ни у Ivy, ни у шарика. Поднести будильщик к спящим нечем.
+    //
+    // Шар в руке не будит никого. Строго говоря, один вид с радиусом таскать
+    // можно (BombSticky, три экземпляра), но носить его как будильник — это уже
+    // другая игра, и правило лучше держать таким, каким оно ощущается.
+    //
+    // Не будим сами, а ЗОВЁМ: просыпается спящий у себя, в единственном месте,
+    // где это происходит. Сначала я снимал сон снаружи и получил шар, который
+    // проснулся, но остался сталкиваться со своими, — потому что вторую половину
+    // пробуждения делает та ветка, мимо которой я прошёл.
+    if (data.wakeDist > 0 && !rt.asleep && rt.state !== 'drag' && rt.state !== 'pull') {
+      for (const peer of ctx.peers()) {
+        if (!peer.rt?.asleep || !peer.rt.p) continue
+        if (Math.hypot(peer.rt.p.x - p.x, peer.rt.p.y - p.y) <= data.wakeDist) peer.rt.called = true
+      }
+    }
+
+    // --- огонь ---------------------------------------------------------------
+    // Загорается от жара рядом. По связям огонь идёт всегда, если шар это
+    // позволяет; по воздуху — только вплотную, иначе костёр поджигал бы всё в
+    // округе через пустоту.
+    if (data.burnTime > 0) {
+      if (!rt.burning) {
+        const byLink = data.fireLinks !== false && ctx.neighbors(p).some((q) => q.heat > 0)
+        // По воздуху — вплотную, иначе костёр поджигал бы всё в округе через
+        // пустоту. Но «вплотную» меряется суммой радиусов, а не одним лишь
+        // радиусом шара: у очага свой радиус, и он-то и означает, на каком
+        // расстоянии тот поджигает.
+        const byAir = !byLink && !!ctx.nearest(
+          p,
+          (q) => q !== p && q.heat > 0 && Math.hypot(q.x - p.x, q.y - p.y) <= p.radius + q.radius,
+          2000,
+        )
+        if (byLink || byAir) rt.burning = 1e-9
+      }
+      if (rt.burning) {
+        rt.burning += dt
+        // Горящий шар сам становится очагом: ставит себе жар и поджигает
+        // соседей тем же способом, каким загорелся.
+        //
+        // Но не сразу. Поджигай он с первого тика — огонь пробегал бы всю
+        // постройку за четыре кадра, и отрезать горящую часть стало бы
+        // невозможно, то есть игры бы не было. Пламени надо разгореться:
+        // жечь соседей шар начинает, прогорев половину своего срока.
+        ctx.setHeat(p, rt.burning >= data.burnTime * 0.5 ? 1 : 0)
+        if (rt.burning >= data.burnTime) {
+          blast(ctx, p, data)
+          ctx.emit('ball:lost')
+          ctx.despawnSelf()
+          return
+        }
+      }
+    }
+
+    // Конструкция, с которой уровень начинается. Связь строит тот, у кого id
+    // меньше, и он же её рисует — так же, как у системного шара.
+    const made = syncLinks(rt.pre, ctx, data, p, {
+      spring: data.linkSpring ?? 1600,
+      damping: data.linkDamping ?? 0.25,
+      breakForce: data.linkBreak ?? 26000,
+      rope: !!data.linkRope,
+      // Длину покоя заранее построенной связи НЕ навязываем.
+      //
+      // Уровень начинается с постройки, которую автор поставил именно так: в
+      // наборах, ради которых это делалось, такие связи растянуты — медиана
+      // 1.23 от длины покоя. Стянуть их к ней значит дёрнуть постройку в первый
+      // же кадр и порвать её. Замерил: устоявших становится 43 вместо 47.
+      //
+      // Стягивается то, что строит игрок: он ставит шар куда попало, и связь
+      // подбирает его в сетку. Это разные случаи, и правило у них разное.
+      width: 8,
+      color: data.linkColor,
+    }, true)
+    if (made.length) rt.links.push(...made)
+    // Шар со связями стоит в конструкции, а не бродит по земле. Обратный
+    // переход уже был, а этого не хватало: он и оставлял заранее связанный шар
+    // бродячим.
+    if (rt.state === 'free' && !rt.asleep && p.links.length) rt.state = 'built'
+
+    // Якорь: стоит на месте и держит. Ни ходить, ни лезть, ни падать ему не надо,
+    // а цепляться к нему можно сразу — в этом весь его смысл.
+    if (data.static) {
+      p.pinned = true
+      p.attachable = data.anchorable !== false
+      rt.state = 'built'
+      ctx.setSpin(p, 0)
+      return
+    }
 
     rt.hover = !!ctx.pointer && Math.hypot(ctx.pointer.x - p.x, ctx.pointer.y - p.y) < p.radius + 14
     const inStructure = rt.state === 'built' || rt.state === 'pull'
@@ -101,7 +295,7 @@ export default defineEntity({
       const touch = ctx.nearest(p, (q) => q !== p && q.attachable, p.radius + 90)
       const near = touch && Math.hypot(touch.x - p.x, touch.y - p.y) < p.radius + touch.radius + 6
       const rail = ctx.closestOnLinks(p, (l) => passable(l.a) && passable(l.b))
-      if (near || (rail && rail.dist < p.radius + 6)) {
+      if (near || rt.called || (rail && rail.dist < p.radius + 6)) {
         rt.asleep = false
         p.collision.points = false   // проснулся — стал проходить сквозь своих
       }
@@ -132,6 +326,15 @@ export default defineEntity({
         x1: l.a.x, y1: l.a.y, x2: l.b.x, y2: l.b.y,
         stroke: strain > 0.55 ? '#ffd9a0' : '#a34a26', sw: 2, cap: 'round', opacity: 0.5 + strain * 0.5,
       })
+    }
+
+    // Горящий шар обязан выглядеть горящим и показывать, сколько ему осталось:
+    // игрок должен успеть выдернуть его из конструкции или, наоборот, не успеть.
+    if (rt?.burning && p) {
+      const left = Math.max(0, 1 - rt.burning / (data.burnTime || 1))
+      out.push({ k: 'circle', layer: LAYERS.body + 1, x: p.x, y: p.y, r: r * (1.9 - left * 0.5), fill: data.fireColor, opacity: 0.14 })
+      out.push({ k: 'circle', layer: LAYERS.body + 1, x: p.x, y: p.y - r * 0.3, r: r * (0.5 + (1 - left) * 0.7), fill: data.fireColor, opacity: 0.7 })
+      out.push({ k: 'circle', layer: LAYERS.body + 1, x: p.x, y: p.y - r * 0.55, r: r * 0.3, fill: '#ffe9a8', opacity: 0.85 })
     }
 
     // тело: настоящее или копия в руке
@@ -230,9 +433,11 @@ export default defineEntity({
 
       if (cands.length >= data.minLinks) {
         rt.links = cands.map((q) => ctx.addLink(p, q, {
-          spring: 1600,
-          damping: 0.25,
-          breakForce: 26000,
+          spring: data.linkSpring ?? 1600,
+          damping: data.linkDamping ?? 0.25,
+          breakForce: data.linkBreak ?? 26000,
+          rope: !!data.linkRope,
+          rest: data.linkRest || undefined,
           width: 8,
           color: data.linkColor,
         }))
@@ -249,14 +454,20 @@ export default defineEntity({
       click(draft, pt) { draft.x = pt.x; draft.y = pt.y; draft.ready = true; return 'done' },
       move(draft, pt) { draft.x = pt.x; draft.y = pt.y },
       shapes: (draft) => [{ k: 'circle', x: draft.x, y: draft.y, r: 13, fill: 'rgba(226,112,74,.5)', stroke: '#e2704a', sw: 2, dash: '4 4' }],
-      finish: (draft) => (draft.ready
-        ? { x: draft.x, y: draft.y, r: 13, builtR: 13, sleepR: 13, mass: 1, builtMass: 1, sleepMass: 1, opacity: 1, anchorable: true, asleep: false, minLinks: 2, maxLinks: 3, range: 165, jump: 470, speed: 95, dropMax: 190, color: '#e2704a', linkColor: '#f0b48c' }
-        : null),
+      finish: (draft) => (draft.ready ? { ...blank(), x: draft.x, y: draft.y } : null),
     },
 
     bounds: (data) => ({ x: data.x - data.r, y: data.y - data.r, w: data.r * 2, h: data.r * 2 }),
     hit: (data, pt) => Math.hypot(pt.x - data.x, pt.y - data.y) <= data.r,
     move(data, dx, dy) { data.x += dx; data.y += dy },
+
+    // Связать выделенные шары заранее — та же кнопка, что у системного шара.
+    bulk: {
+      label: 'Link / unlink',
+      apply: toggleLinks,
+    },
+
+    forget: forgetLink,
 
     handles: (data) => [{ id: 0, x: data.x, y: data.y }],
     moveHandles(data, ids, dx, dy) { if (ids.length) { data.x += dx; data.y += dy } },
@@ -267,7 +478,21 @@ export default defineEntity({
       { key: 'builtMass', label: 'Weight in a structure (negative floats)', type: 'range', min: -8, max: 6, step: 0.1, global: true },
       { key: 'sleepMass', label: 'Weight when asleep', type: 'range', min: -8, max: 20, step: 0.1, global: true },
       { key: 'anchorable', label: 'Can be linked to', type: 'bool', global: true },
+      { key: 'static', label: 'Fixed in place (an anchor)', type: 'bool', global: true },
       { key: 'asleep', label: 'Asleep', type: 'bool' },
+      { key: 'climbSpeed', label: 'Climb speed', type: 'range', min: 0, max: 400, step: 5, global: true },
+      { key: 'walkForce', label: 'Walking force (0 = pushes nothing)', type: 'range', min: 0, max: 4000, step: 50, global: true },
+      { key: 'linkRope', label: 'Links are ropes (hold, never push apart)', type: 'bool', global: true },
+      { key: 'burnTime', label: 'Burns for, seconds (0 = will not catch)', type: 'range', min: 0, max: 20, step: 0.1, global: true },
+      { key: 'fireLinks', label: 'Fire travels along its links', type: 'bool', global: true },
+      { key: 'blastRadius', label: 'Blast radius', type: 'range', min: 0, max: 800, step: 10, global: true },
+      { key: 'blastForce', label: 'Blast force', type: 'range', min: 0, max: 2000, step: 10, global: true },
+      { key: 'fireColor', label: 'Flame', type: 'color' },
+      { key: 'wakeDist', label: 'Wakes sleepers within', type: 'range', min: 0, max: 600, step: 10, global: true },
+      { key: 'linkRest', label: 'Link rest length (0 = however far apart they were)', type: 'range', min: 0, max: 600, step: 5, global: true },
+      { key: 'linkSpring', label: 'Link stiffness', type: 'range', min: 100, max: 6000, step: 50, global: true },
+      { key: 'linkDamping', label: 'Link damping', type: 'range', min: 0, max: 1, step: 0.05, global: true },
+      { key: 'linkBreak', label: 'Link breaking force', type: 'range', min: 2000, max: 80000, step: 1000, global: true },
       { key: 'minLinks', label: 'Minimum links', type: 'number', min: 1, max: 6, step: 1 },
       { key: 'maxLinks', label: 'Maximum links', type: 'number', min: 1, max: 6, step: 1 },
       { key: 'range', label: 'Link range', type: 'range', min: 60, max: 400, step: 5 },
@@ -396,7 +621,11 @@ function roam(rt, ctx, dt, data) {
   const step = p.radius + 10
   const fx = p.x + tg.x * rt.dir * step + dn.x * (p.radius + 3)
   const fy = p.y + tg.y * rt.dir * step + dn.y * (p.radius + 3)
-  const floor = ctx.solidAt(fx, fy)
+  // По непроходимой поверхности не ходят: для шара она всё равно что обрыв.
+  // А знак «стоп» — не обрыв и не стена: дошёл и повернул обратно.
+  const ahead = ctx.surfaceAt(fx, fy)
+  if (ahead?.stopsign) { rt.dir = -rt.dir; return }
+  const floor = !!ahead && ahead.walkable !== false
   const wall = ctx.solidAt(
     p.x + tg.x * rt.dir * (p.radius + 5) - dn.x * p.radius * 0.3,
     p.y + tg.y * rt.dir * (p.radius + 5) - dn.y * p.radius * 0.3,
@@ -404,7 +633,14 @@ function roam(rt, ctx, dt, data) {
   let drop = null
   if (!floor) {
     for (let d = 12; d <= (data.dropMax ?? 190); d += 12) {
-      if (ctx.solidAt(fx + dn.x * d, fy + dn.y * d)) { drop = d; break }
+      const below = ctx.surfaceAt(fx + dn.x * d, fy + dn.y * d)
+      // Первое встреченное дно и решает: на проходимое спрыгнуть можно, на
+      // непроходимое — нет, а искать под ним ещё одно бессмысленно.
+      //
+      // Без этого запрет ходить не работал вовсе: не найдя пола впереди, шар
+      // видел ту же непроходимую поверхность чуть ниже, считал её уступом и
+      // спокойно на неё сходил.
+      if (below) { if (below.walkable !== false) drop = d; break }
     }
   }
 
@@ -444,7 +680,7 @@ function roam(rt, ctx, dt, data) {
   const v = along(vx, vy)
   const air = grounded ? 1 : 0.3
   const cap = data.speed ?? 95
-  const push = go && Math.abs(v) < cap ? go * 1400 * air * gait(rt, ctx) : 0
+  const push = go && Math.abs(v) < cap ? go * (data.walkForce ?? 1400) * air * gait(rt, ctx) : 0
   const brake = go === 0 && grounded ? -v * 6 : 0
   const f = push + brake
   ctx.applyAccel(p, f * tg.x, f * tg.y)
@@ -492,7 +728,10 @@ function walk(rt, ctx, dt, data) {
   if (!passable(ahead)) { rt.state = 'free'; p.pinned = false; return }
   const path = ctx.pathFrom(ahead, (q) => q.suction > 0, passable)
   const suck = path ? path[path.length - 1].suction : 0
-  const speed = (path ? 80 + 150 * clamp(suck, 0, 3) : 55) * gait(rt, ctx)
+  // Скорость по конструкции — доля от объявленной: при значении по умолчанию
+  // получаются ровно прежние числа, поэтому старое содержимое не меняет ход.
+  const k = (data.climbSpeed ?? 95) / 95
+  const speed = (path ? 80 + 150 * clamp(suck, 0, 3) : 55) * k * gait(rt, ctx)
 
   w.t += (speed * dt) / llen(w.link)
   rt.look = { x: ahead.x - w.from.x, y: ahead.y - w.from.y }

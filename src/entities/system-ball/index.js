@@ -1,5 +1,6 @@
 import { defineEntity } from '../../core/registry.js'
 import { LAYERS } from '../../core/globals.js'
+import { toggleLinks, forgetLink, syncLinks } from '../peer-links.js'
 
 // Системный шар: опора конструкции. К нему всегда можно лепить связи.
 // Приватно: статичный он или физический и с какими системными шарами связан
@@ -34,18 +35,7 @@ export default defineEntity({
   },
 
   update(rt, ctx, dt, data) {
-    const want = data.links || []
-    // связь создаёт тот из пары, чей id меньше — иначе получим две
-    for (const id of want) {
-      if (ctx.id > id) continue
-      const cur = rt.links.get(id)
-      if (cur && !cur.removed) continue
-      const peer = ctx.peer(id)
-      if (peer?.rt?.p) rt.links.set(id, ctx.addLink(rt.p, peer.rt.p, { spring: 9000, damping: 0.35 }))
-    }
-    for (const [id, l] of rt.links) {
-      if (!want.includes(id)) { ctx.removeLink(l); rt.links.delete(id) }
-    }
+    syncLinks(rt.links, ctx, data, rt.p, { spring: 9000, damping: 0.35 })
   },
 
   shapes(data, rt, ctx) {
@@ -114,32 +104,11 @@ export default defineEntity({
     // групповое действие: появляется, когда выделено несколько шаров
     bulk: {
       label: 'Link / unlink',
-      apply(list) {
-        const linked = (a, b) => (a.data.links || []).includes(b.id)
-        let all = true
-        for (let i = 0; i < list.length; i++) {
-          for (let j = i + 1; j < list.length; j++) if (!linked(list[i], list[j])) all = false
-        }
-        for (const e of list) e.data.links ||= []
-        for (let i = 0; i < list.length; i++) {
-          for (let j = i + 1; j < list.length; j++) {
-            const a = list[i], b = list[j]
-            if (all) {
-              a.data.links = a.data.links.filter((id) => id !== b.id)
-              b.data.links = b.data.links.filter((id) => id !== a.id)
-            } else if (!linked(a, b)) {
-              a.data.links.push(b.id)
-              b.data.links.push(a.id)
-            }
-          }
-        }
-      },
+      apply: toggleLinks,
     },
 
     // при удалении сущности мир зовёт это у остальных того же типа
-    forget(data, id) {
-      if (data.links?.includes(id)) data.links = data.links.filter((x) => x !== id)
-    },
+    forget: forgetLink,
 
     props: () => [
       { key: 'static', label: 'Static', type: 'bool' },

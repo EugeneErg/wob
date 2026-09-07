@@ -164,6 +164,39 @@
               </label>
             </div>
           </template>
+          <!--
+            Картинка. Байты уезжают на сервер, обратно приходит ссылка — тем же
+            путём, что обложки глав, и по той же причине: вшитый data-URL
+            уехал бы целиком в каждую заливку библиотеки и в снимок выпуска.
+            Поэтому без учётной записи картинку выбрать нельзя, и сказано об
+            этом словом, а не пустой кнопкой, которая молча ничего не делает.
+          -->
+          <template v-else-if="f.type === 'media'">
+            <div class="media">
+              <img v-if="inspected.data[f.key]" :src="inspected.data[f.key]" class="thumb" alt="" />
+              <div class="media-btns">
+                <button class="btn small" :disabled="mediaBusy" @click="chooseMedia(f.key)">
+                  {{ mediaBusy ? 'Uploading…' : (inspected.data[f.key] ? 'Replace' : 'Choose a picture') }}
+                </button>
+                <button v-if="inspected.data[f.key]" class="btn ghost small" @click="clearMedia(f.key)">
+                  Remove
+                </button>
+              </div>
+              <p v-if="mediaError" class="sub err">{{ mediaError }}</p>
+            </div>
+          </template>
+          <!--
+            Выпадающий список. Его не было вовсе, хотя тип поля объявлен и
+            используется: у жидкости вещество выбиралось из готового набора, а
+            инспектор проваливался в ветку по умолчанию и рисовал текстовое
+            поле, где название вещества надо было угадать и набрать руками.
+          -->
+          <select
+            v-else-if="f.type === 'select'"
+            v-model="inspected.data[f.key]"
+          >
+            <option v-for="o in f.options" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
           <input v-else-if="f.type === 'bool'" type="checkbox" v-model="inspected.data[f.key]" />
           <input v-else-if="f.type === 'color'" type="color" v-model="inspected.data[f.key]" />
           <input v-else-if="f.type === 'number'" type="number" v-model.number="inspected.data[f.key]" :min="f.min" :max="f.max" :step="f.step" />
@@ -226,6 +259,7 @@ import { readOnlyContext } from '../core/scene.js'
 import { newId } from '../core/world.js'
 import { rectsIntersect, pointInRect } from '../core/geom.js'
 import { svgPoint } from '../core/svgPoint.js'
+import { pickMedia } from '../core/media.js'
 import SvgScene from '../components/SvgScene.js'
 import WorldCanvas from '../components/WorldCanvas.vue'
 
@@ -788,6 +822,38 @@ function touched() {
   autosaveTimer = setTimeout(save, 1200)
 }
 
+// --- картинки ---------------------------------------------------------------
+// Файл уезжает на сервер, в поле ложится ссылка. Отказ показываем на месте, а
+// не тихо: автор нажал кнопку и обязан узнать, чем это кончилось.
+const mediaBusy = ref(false)
+const mediaError = ref('')
+
+async function chooseMedia(key) {
+  if (!inspected.value) return
+  mediaError.value = ''
+  if (session.status !== 'signed-in') {
+    mediaError.value = 'Sign in to upload pictures — they are kept in your account, not in this browser.'
+    return
+  }
+  mediaBusy.value = true
+  try {
+    const url = await pickMedia({ kind: 'image' })
+    // Ничего не выбрали — это не ошибка, а передумали.
+    if (url) { inspected.value.data[key] = url; touched() }
+  } catch (e) {
+    mediaError.value = e?.message || 'Could not upload that file'
+  } finally {
+    mediaBusy.value = false
+  }
+}
+
+function clearMedia(key) {
+  if (!inspected.value) return
+  inspected.value.data[key] = ''
+  mediaError.value = ''
+  touched()
+}
+
 onBeforeUnmount(() => {
   clearTimeout(autosaveTimer)
 
@@ -882,6 +948,14 @@ function leave() { save(); emit('back') }
 .empty { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .wide { width: 100%; margin-bottom: 12px; }
 .sub { margin: 0 0 6px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.sub.err { color: #e2704a; }
+.media { display: flex; flex-direction: column; gap: 6px; }
+.media .thumb {
+  width: 100%; max-height: 110px; object-fit: contain;
+  background: #0d151a; border: 1px solid #2c3d47; border-radius: 4px;
+}
+.media-btns { display: flex; gap: 6px; }
+.media-btns .btn { flex: 1; }
 .listrow {
   display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
   background: #101a20; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;

@@ -13,6 +13,10 @@ export default defineEntity({
   defaults: () => ({
     points: [],
     smoothness: 0.35,
+    walkable: true,   // можно ли по нему ходить
+    deadly: false,    // губит живое при касании
+    detaching: false, // отцепляет коснувшееся от конструкции
+    stopsign: false,  // разворачивает идущего по ней
     fill: '#2a3326',
     edge: '#66804f',
   }),
@@ -22,6 +26,10 @@ export default defineEntity({
       points: data.points,
       smoothness: data.smoothness,
       restitution: 0.05,
+      walkable: data.walkable !== false,
+      deadly: !!data.deadly,
+      detaching: !!data.detaching,
+      stopsign: !!data.stopsign,
     })
     return { c }
   },
@@ -29,9 +37,15 @@ export default defineEntity({
   shapes(data, rt) {
     const pts = rt?.c ? rt.c.points : data.points
     if (pts.length < 2) return []
-    return [
+    const out = [
       { k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 4, join: 'round' },
     ]
+    // Опасность видна, а не подразумевается: контур, о который гибнут, обязан
+    // выглядеть иначе, иначе автор узнает о нём, только потеряв шар.
+    if (data.deadly) {
+      out.push({ k: 'poly', pts, closed: true, fill: 'none', stroke: '#d1495b', sw: 3, dash: '10 7', join: 'round' })
+    }
+    return out
   },
 
   editor: {
@@ -73,6 +87,10 @@ export default defineEntity({
 
     props: () => [
       { key: 'smoothness', label: 'Smoothness', type: 'range', min: 0, max: 1, step: 0.05, global: true },
+      { key: 'walkable', label: 'Balls can walk on it', type: 'bool', global: true },
+      { key: 'deadly', label: 'Deadly to touch', type: 'bool', global: true },
+      { key: 'detaching', label: 'Knocks balls out of structures', type: 'bool', global: true },
+      { key: 'stopsign', label: 'Walkers turn back here', type: 'bool', global: true },
       { key: 'fill', label: 'Fill', type: 'color' },
       { key: 'edge', label: 'Edge', type: 'color' },
     ],

@@ -41,6 +41,11 @@ const { createSSRApp } = await import('vue')
 const { renderToString } = await import('@vue/server-renderer')
 const lib = await server.ssrLoadModule('/src/core/library.js')
 
+// Сущности регистрируются побочным действием импорта, и делает это main.js,
+// которого здесь нет. Без этой строки редактор рисовался с пустым рельсом —
+// то есть проверялся не тот экран, который видит автор.
+await server.ssrLoadModule('/src/entities/index.js')
+
 // Библиотека больше не засевает себя встроенным содержимым — оно приходит из
 // каталога, а в сборке его нет. Экранам всё равно нужно что-то рисовать, так
 // что засеваем явно, теми же данными, что раньше лежали в бандле.
@@ -65,6 +70,10 @@ const screens = [
   ['RunsView', { kind: 'level', targetId: level.id, releaseId: 'rel-1' }],
   ['GameView', { level }],
   ['GameView', { level, speedrun: true }],
+  // Редактор сюда не входил, хотя разметки в нём больше, чем в любом другом
+  // экране: рельс сущностей, холст, инспектор. Ровно та дыра, ради которой
+  // этот файл и написан, — только на самом большом экране.
+  ['EditorView', { levelId: level.id, chapterId: chapter.id, storyId: story.id }],
 ]
 
 for (const [name, props] of screens) {
@@ -230,6 +239,20 @@ const draw = async (path, props) => {
 
   const off = await draw('/src/components/Timeline.vue', { value: 10, max: 100, disabled: true })
   check('в спидране полоса только показывает', off.includes('off'))
+}
+
+// --- рельс редактора ----------------------------------------------------------
+// Кнопки берутся из реестра, а не перечислены в разметке. Проверяем именно это:
+// сущность, объявленная одной строкой в entities/index.js, обязана появиться в
+// редакторе сама, без единой правки экрана.
+{
+  const html = await draw('/src/views/EditorView.vue', {
+    levelId: level.id, chapterId: chapter.id, storyId: story.id,
+  })
+  const { allEntities } = await server.ssrLoadModule('/src/core/registry.js')
+  const missing = allEntities().map((d) => d.title).filter((t) => !html.includes(t))
+  check('каждая сущность реестра стала кнопкой', !missing.length,
+    missing.length ? `нет: ${missing.join(', ')}` : `${allEntities().length} кнопок`)
 }
 
 await server.close()

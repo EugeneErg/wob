@@ -16,6 +16,33 @@
 // Хранится разреженно: ключевые кадры пишутся, только когда камера
 // действительно сдвинулась. У неподвижной камеры дорожка — одна запись.
 
+// Начальный вид: какое окно мира показать, когда уровень открыли.
+//
+// Правило живёт здесь, а не в разметке, потому что оно про камеру. Автор может
+// назвать размер окна и точку, на которую смотреть; чего он не назвал, то
+// считается: окно не больше уровня, а без точки — середина уровня.
+//
+// Названная точка — СЕРЕДИНА окна, а не его угол: именно так её и ставят,
+// глядя на уровень.
+export function initialView(level, view) {
+  const c = level?.camera
+  const w = Math.min(c?.w || 1600, level?.width ?? Infinity)
+  const h = Math.min(c?.h || 900, level?.height ?? Infinity)
+  const x = Number.isFinite(c?.x) ? c.x - w / 2 : ((level?.width ?? 0) - w) / 2
+  const y = Number.isFinite(c?.y) ? c.y - h / 2 : ((level?.height ?? 0) - h) / 2
+  return clampView({ x, y, w, h }, level, view)
+}
+
+// Окно не выходит за уровень, а если уровень меньше окна — стоит в его середине.
+export function clampView(cam, level, _view) {
+  const lw = level?.width ?? 0, lh = level?.height ?? 0
+  return {
+    ...cam,
+    x: lw <= cam.w ? (lw - cam.w) / 2 : Math.max(0, Math.min(lw - cam.w, cam.x)),
+    y: lh <= cam.h ? (lh - cam.h) / 2 : Math.max(0, Math.min(lh - cam.h, cam.y)),
+  }
+}
+
 const Q = 10                    // десятая доля пикселя мира: мельче глаз не видит
 const q = (v) => Math.round(v * Q) / Q
 const MOVED = 0.5               // сдвиг меньше этого не считаем за движение

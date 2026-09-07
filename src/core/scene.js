@@ -1,5 +1,6 @@
 import { getEntity } from './registry.js'
 import { EntityContext, CONTEXT_MUTATORS } from './world.js'
+import { Rng, DEFAULT_SEED } from './rng.js'
 
 // В редакторе рантайма нет, но shapes() получает контекст той же формы:
 // читающие методы возвращают пустоту, меняющие мир — честно ругаются.
@@ -26,6 +27,19 @@ export function readOnlyContext(level, entity) {
     nearest: () => null,
     neighbors: () => [],
     solidAt: () => false,
+    surfaceAt: () => null,
+    deadlyAt: () => false,
+    detachingAt: () => false,
+    setHeat: () => {},
+    view: null,
+    sounds: [],
+    // Случайность в редакторе — с постоянным сидом. Отрисовка обязана быть
+    // чистой: если бы она зависела от живого потока, одна и та же сущность
+    // рисовалась бы по-разному при каждом перерисовывании холста.
+    //
+    // Раньше rng в заглушке не было вовсе, и сторож это видел — но провал был
+    // принят в эталон и с тех пор горел красным, ничего не охраняя.
+    rng: new Rng(DEFAULT_SEED),
     liquidAt: () => false,
     pathFrom: () => null,
     isBlocked: () => false,

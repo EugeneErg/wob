@@ -70,7 +70,7 @@ const allowed = [
   'ax', 'ay',                          // силы за кадр
   'spin', 'angle', 'rigid',            // вращение диска и участие в жёстком теле
   'radius', 'mass', 'lift', 'restitution', 'smoothness', 'collision',
-  'attachable', 'suction', 'pinned', 'gravityScale',
+  'attachable', 'suction', 'heat', 'pinned', 'gravityScale',
   'owner', 'group', 'links', 'removed']
 const extra = (sawForeign || []).filter((k) => !allowed.includes(k))
 console.log('4. поля чужого тела:', (sawForeign || []).join(','))

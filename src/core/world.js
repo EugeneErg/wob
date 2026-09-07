@@ -24,13 +24,13 @@ export const CONTEXT_MUTATORS = [
   'setSignal', 'shared',
   'addPoint', 'addLink', 'addCollider', 'addBody', 'addWell', 'addMedium',
   'removeLink', 'removePoint', 'removeCollider', 'removeWell',
-  'setRegion', 'applyAccel', 'setMass', 'setSpin',
+  'setRegion', 'applyAccel', 'setMass', 'setSpin', 'setHeat',
   'setVelocity', 'addImpulse', 'placeAt', 'setPinned',
-  'emit', 'despawnSelf', 'destroy',
+  'emit', 'despawnSelf', 'destroy', 'suggestView', 'sound',
 ]
 
 // Фасад мира для сущности. Сущность видит только глобальные свойства чужих тел:
-// radius / mass / restitution / smoothness / collision / attachable / suction.
+// radius / mass / restitution / smoothness / collision / attachable / suction / heat.
 // Тип и данные чужой сущности отсюда недоступны.
 export class EntityContext {
   constructor(world, inst) {
@@ -67,6 +67,26 @@ export class EntityContext {
   // ничего не знают друг о друге — только про строку, которую им написали.
   setSignal(name, value) { this.world.setSignal(name, value) }
   signal(name) { return this.world.signals.get(name) }
+
+  // Куда стоило бы смотреть в этом кадре.
+  //
+  // Это ПРЕДЛОЖЕНИЕ, а не приказ: камерой распоряжается зритель, и отнимать у
+  // него мышь посреди игры нельзя. Слушают его, только пока он сам не взялся
+  // за камеру, — так же, как дорожка камеры в повторе уступает, едва зритель
+  // тронул вид.
+  //
+  // Мир при этом не знает, кто предложил: предложить может любая сущность, и
+  // ничего о типах отсюда не видно.
+  // Объявить звук, который должен быть слышен сейчас. Не «сыграть»: сущность не
+  // знает ни про звуковую подсистему, ни про то, играет ли уже что-то. Она
+  // говорит, что должно звучать, а сверяет это с действительностью проигрыватель.
+  sound(s) {
+    if (s?.src) this.world.sounds.push({ id: `${this.id}:${s.id || 0}`, ...s })
+  }
+
+  suggestView(view) {
+    if (view) this.world.view = { x: view.x, y: view.y, w: view.w, h: view.h }
+  }
 
   // Общая среда по имени: воздух — то, что не принадлежит никому
   // и живёт, пока есть хоть один пользователь. Имя — такая же строка-договор,
@@ -149,6 +169,8 @@ export class EntityContext {
   // Переставить тело, не разгоняя его
   placeAt(p, x, y, keepVelocity = false) { this.world.physics.place(p, x, y, keepVelocity) }
   setPinned(p, on) { this.world.physics.setPinned(p, on) }
+  setHeat(p, v) { if (p) p.heat = v }
+
   setMass(p, m) { this.world.physics.setMass(p, m) }
   // угловая скорость точки, рад/с: живое тело может держать себя от вращения
   setSpin(p, w) { this.world.physics.setSpin(p, w) }
@@ -182,7 +204,56 @@ export class EntityContext {
 
   // Есть ли в этой точке твёрдая статика — сущности этим щупают землю
   solidAt(x, y) {
+    return this.surfaceAt(x, y) !== null
+  }
+
+  // Что за поверхность в этой точке. Отдаёт только глобальные свойства — те
+  // же, что видны про чужое тело: чья это геометрия и какая сущность её
+  // положила, по-прежнему не видно.
+  //
+  // Раньше здесь был один solidAt с ответом «да/нет», и его хватало, пока все
+  // поверхности были одинаковы. Как только у поверхности появились свойства —
+  // по ней идут или не идут, на ней гибнут или нет, — «да/нет» стало терять
+  // ровно то, ради чего спрашивают.
+  surfaceAt(x, y) {
     for (const c of this.world.physics.colliders) {
+      const b = c.bbox
+      if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
+      if (regionHas(c, x, y)) {
+        return {
+          smoothness: c.smoothness,
+          restitution: c.restitution,
+          walkable: c.walkable,
+          deadly: c.deadly,
+          detaching: c.detaching,
+          stopsign: c.stopsign,
+        }
+      }
+    }
+    return null
+  }
+
+  // Смертельна ли поверхность в этой точке. Отдельно от surfaceAt, потому что
+  // спрашивают её иначе: не «что тут», а «не убьёт ли», каждый кадр и каждым
+  // живым телом. На уровне без опасных поверхностей это одна проверка числа.
+  deadlyAt(x, y) {
+    if (!this.world.physics.deadly) return false
+    for (const c of this.world.physics.colliders) {
+      if (!c.deadly) continue
+      const b = c.bbox
+      if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
+      if (regionHas(c, x, y)) return true
+    }
+    return false
+  }
+
+  // Отцепляет ли поверхность в этой точке. Отдельно от surfaceAt по той же
+  // причине, что и смертельность: спрашивают её каждый кадр каждым встроенным
+  // телом, а уровень без таких поверхностей платит одной проверкой числа.
+  detachingAt(x, y) {
+    if (!this.world.physics.detaching) return false
+    for (const c of this.world.physics.colliders) {
+      if (!c.detaching) continue
       const b = c.bbox
       if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
       if (regionHas(c, x, y)) return true
@@ -362,6 +433,8 @@ export class World {
     this._listeners = {}
     this._drag = null
     this.pointer = null
+    this.view = null
+    this.sounds = []
     this.signals = new Map()
     this.sharedStore = new Map()
     this.frame = 0
@@ -454,6 +527,13 @@ export class World {
     // сначала сущности выставляют силы и своё состояние, потом мир их интегрирует
     this.time += dt
     this.frame++
+    // Предложенный вид живёт один кадр. Никто не предложил — значит камерой
+    // распоряжается зритель, и это обычное состояние, а не пропажа.
+    this.view = null
+    // Что должно звучать в этом кадре. Список, а не события: объявленное легко
+    // сверить с тем, что уже играет, и от этого сами собой получаются пауза,
+    // перемотка и ускорение — при них просто объявляется другое или ничего.
+    this.sounds = []
     for (const inst of [...this.instances]) {
       inst.def.update?.(inst.rt, inst.ctx, dt, inst.data)
     }

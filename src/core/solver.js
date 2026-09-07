@@ -143,6 +143,11 @@ export class Physics {
     this.bodies = []
     this.mediums = []
     this.colliders = []
+    // Сколько поверхностей смертельны. Считаем, чтобы уровень без них не платил
+    // за проверку: шар щупает опасность каждый кадр, а таких уровней меньшинство.
+    this.deadly = 0
+    // Столько же про отцепляющие: их щупает каждый встроенный шар каждый кадр.
+    this.detaching = 0
     this.substep = 0
 
     this._points = []
@@ -222,6 +227,10 @@ export class Physics {
     // приватное для игры, не физическое: живёт на ручке
     p.attachable = o.attachable ?? false
     p.suction = o.suction ?? 0
+    // Жар. Свойство взаимодействия, как всасывание: точка с жаром поджигает
+    // то, что рядом, и никто при этом не знает, кто именно жжёт — очаг,
+    // горящий шар или что-то, чего ещё не написали.
+    p.heat = o.heat ?? 0
     p.owner = o.owner || null
     return p
   }
@@ -258,6 +267,7 @@ export class Physics {
       spring: o.spring ?? 2500,        // сила на пиксель растяжения
       damping: clamp(o.damping ?? 0.2, 0, 1),
       breakForce: o.breakForce ?? Infinity,
+      rope: !!o.rope,               // верёвка: держит, но не распирает
       lambda: 0,
       tension: 0,
       visible: o.visible !== false,
@@ -363,6 +373,17 @@ export class Physics {
       polys: null,
       smoothness: o.smoothness ?? 0.5,
       restitution: o.restitution ?? 0.1,
+      // Свойства поверхности, а не тела: по ней можно идти и на ней можно
+      // погибнуть. Оба — про взаимодействие, поэтому им место рядом с трением
+      // и упругостью, а не в приватных данных сущности.
+      walkable: o.walkable !== false,
+      deadly: !!o.deadly,
+      // Отцепляет коснувшееся от конструкции — даже то, что игрок отцепить не
+      // может. Так сделаны границы комнаты: упавшее на пол перестаёт быть
+      // частью постройки.
+      detaching: !!o.detaching,
+      // Разворачивает идущего. Не обрыв и не стена: шар доходит и идёт обратно.
+      stopsign: !!o.stopsign,
       owner: o.owner || null,
       group: o.group || o.owner || null,
       removed: false,
@@ -370,6 +391,8 @@ export class Physics {
     c.dynamic = !!c.verts
     this.setRegion(c, o.polys || [[c.points]])
     this.colliders.push(c)
+    if (c.deadly) this.deadly++
+    if (c.detaching) this.detaching++
     return c
   }
 
@@ -402,6 +425,8 @@ export class Physics {
   removeCollider(c) {
     if (!c) return
     c.removed = true
+    if (c.deadly) this.deadly--
+    if (c.detaching) this.detaching--
     const i = this.colliders.indexOf(c); if (i >= 0) this.colliders.splice(i, 1)
   }
 
