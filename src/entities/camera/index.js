@@ -152,7 +152,7 @@ export default defineEntity({
       { key: 'w', label: 'View width', type: 'number', min: 80, max: 20000, step: 10 },
       { key: 'h', label: 'View height', type: 'number', min: 45, max: 20000, step: 10 },
       {
-        key: 'shots', type: 'list', label: 'Flyover',
+        key: 'shots', type: 'list', grow: true, label: 'Flyover',
         note: 'The camera passes through these before settling. Height follows the width, so the picture never skews.',
         fields: [
           { key: 'x', label: 'x', min: -20000, max: 20000, step: 10 },

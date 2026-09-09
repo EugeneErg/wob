@@ -41,7 +41,7 @@
           <span class="lbl">{{ a.title }}</span>
         </button>
         <button class="star" :class="{ on: isHot(a) }" :title="'Pinned to the ' + scope" @click="toggleHot(a)">★</button>
-        <button class="star drop" title="Delete asset" @click="dropAsset(a)">×</button>
+        <button class="star drop" title="Retire: keeps working where it is already used, but cannot be picked again" @click="retireAsset(a)">×</button>
       </div>
     </aside>
 
@@ -153,16 +153,71 @@
             {{ f.label }}
             <em v-if="f.global" class="badge" title="Affects how it interacts with the world">world</em>
           </span>
+          <!--
+            Список строк. Клетка внутри строки долго умела ровно одно — число.
+            Этого хватало кадрам и осям, но не частям шара: части нужна
+            картинка и набор поз, в которых она видна. Клетка, которой нет,
+            означает возможность, доступную импортёру и недоступную автору, —
+            то есть несделанную.
+          -->
           <template v-if="f.type === 'list'">
             <p v-if="f.note" class="sub">{{ f.note }}</p>
             <p v-if="!(inspected.data[f.key] || []).length" class="sub">nothing to adjust yet</p>
             <div v-for="(row, i) in inspected.data[f.key] || []" :key="i" class="listrow">
               <span class="idx">{{ i + 1 }}</span>
-              <label v-for="sub in f.fields" :key="sub.key">
-                <span>{{ sub.label }}</span>
-                <input type="number" v-model.number="row[sub.key]" :min="sub.min" :max="sub.max" :step="sub.step" />
-              </label>
+              <template v-for="sub in f.fields" :key="sub.key">
+                <!-- Картинка: та же дорога, что и у поля media — байты уезжают
+                     на сервер, в клетку ложится ссылка. -->
+                <label v-if="sub.type === 'media'" class="cell wide">
+                  <span>{{ sub.label }}</span>
+                  <span class="rowmedia">
+                    <img v-if="row[sub.key]" :src="row[sub.key]" class="thumb small" alt="" />
+                    <button class="btn ghost small" :disabled="mediaBusy" @click="pickRowMedia(row, sub.key, sub.kind || 'image')">
+                      {{ mediaBusy ? '…' : (row[sub.key] ? 'Replace' : 'Choose') }}
+                    </button>
+                  </span>
+                </label>
+                <!-- Набор из закрытого списка: галочки, а не строка через
+                     запятую. Список закрыт, значит опечатке взяться неоткуда. -->
+                <label v-else-if="sub.type === 'set'" class="cell wide">
+                  <span>{{ sub.label }}</span>
+                  <span class="chips">
+                    <button
+                      v-for="opt in sub.options" :key="opt"
+                      class="chip" :class="{ on: (row[sub.key] || []).includes(opt) }"
+                      @click="toggleInRow(row, sub.key, opt)"
+                    >{{ opt }}</button>
+                  </span>
+                </label>
+                <!-- Выбор одного из списка. Нужен там, где значение обязано
+                     совпасть с чем-то ещё: имя части, поза. Набранное руками
+                     совпадать не обязано, и промах виден только в игре. -->
+                <select
+                  v-else-if="sub.type === 'pick'"
+                  class="cell"
+                  :value="row[sub.key]"
+                  @change="setInRow(row, sub.key, $event.target.value)"
+                >
+                  <option value="">{{ sub.empty || 'any' }}</option>
+                  <option v-for="opt in (typeof sub.options === 'function' ? sub.options(inspected.data) : sub.options)" :key="opt" :value="opt">{{ opt }}</option>
+                </select>
+                <label v-else-if="sub.type === 'bool'" class="cell">
+                  <span>{{ sub.label }}</span>
+                  <input type="checkbox" v-model="row[sub.key]" />
+                </label>
+                <label v-else-if="sub.type === 'text'" class="cell">
+                  <span>{{ sub.label }}</span>
+                  <input type="text" v-model="row[sub.key]" />
+                </label>
+                <label v-else class="cell">
+                  <span>{{ sub.label }}</span>
+                  <input type="number" v-model.number="row[sub.key]" :min="sub.min" :max="sub.max" :step="sub.step" />
+                </label>
+              </template>
+              <button v-if="f.grow" class="btn ghost small" title="Remove this row" @click="dropRow(f, i)">×</button>
             </div>
+            <p v-if="mediaError" class="sub err">{{ mediaError }}</p>
+            <button v-if="f.grow" class="btn ghost small wide" @click="addRow(f)">Add a row</button>
           </template>
           <!--
             Картинка. Байты уезжают на сервер, обратно приходит ссылка — тем же
@@ -175,8 +230,8 @@
             <div class="media">
               <img v-if="inspected.data[f.key]" :src="inspected.data[f.key]" class="thumb" alt="" />
               <div class="media-btns">
-                <button class="btn small" :disabled="mediaBusy" @click="chooseMedia(f.key)">
-                  {{ mediaBusy ? 'Uploading…' : (inspected.data[f.key] ? 'Replace' : 'Choose a picture') }}
+                <button class="btn small" :disabled="mediaBusy" @click="chooseFromShelf(f.key, f.kind || 'image')">
+                  {{ mediaBusy ? 'Uploading…' : (inspected.data[f.key] ? 'Replace' : 'Choose a file') }}
                 </button>
                 <button v-if="inspected.data[f.key]" class="btn ghost small" @click="clearMedia(f.key)">
                   Remove
@@ -198,7 +253,7 @@
                   <button class="btn ghost small" @click="dropMedia(f.key, i)">×</button>
                 </div>
               </div>
-              <button class="btn small" :disabled="mediaBusy" @click="addMedia(f.key)">
+              <button class="btn small" :disabled="mediaBusy" @click="addFromShelf(f.key, f.kind || 'image')">
                 {{ mediaBusy ? 'Uploading…' : 'Add a picture' }}
               </button>
               <p v-if="mediaError" class="sub err">{{ mediaError }}</p>
@@ -262,6 +317,14 @@
       <button class="btn small close" @click="playing = false">Close the test</button>
     </div>
   </div>
+
+  <!-- Полка медиа. Стоит перед загрузкой, а не рядом: сперва посмотреть, нет ли
+       уже такого файла. Иначе одна связка заливается полсотни раз. -->
+  <MediaShelf
+    v-if="shelf"
+    :kind="shelf.kind" :current="shelf.current || ''"
+    @pick="takeFromShelf" @close="shelf = null"
+  />
 </template>
 
 <script setup>
@@ -271,14 +334,16 @@ import { shapesForLevel } from '../core/scene.js'
 import * as lib from '../core/library.js'
 import { session } from '../core/session.js'
 import { pullAssets } from '../core/cloud.js'
-import { deleteAsset, saveLevel as pushLevel } from '../core/authoring.js'
+import { retireAsset as retire, saveLevel as pushLevel } from '../core/authoring.js'
 import { makeAsset } from '../core/making.js'
 import { onQueueChange, queueState as queueSnapshot } from '../core/queue.js'
 import { readOnlyContext } from '../core/scene.js'
 import { newId } from '../core/world.js'
 import { rectsIntersect, pointInRect } from '../core/geom.js'
 import { svgPoint } from '../core/svgPoint.js'
-import { pickMedia } from '../core/media.js'
+import { resolveLevel, foldAssets, diffFrom } from '../core/assets.js'
+import { blankRow } from '../core/rows.js'
+import MediaShelf from '../components/MediaShelf.vue'
 import SvgScene from '../components/SvgScene.js'
 import WorldCanvas from '../components/WorldCanvas.vue'
 
@@ -312,10 +377,19 @@ const scope = ref('level')
 const scopeId = computed(() => ({ level: props.levelId, chapter: props.chapterId, story: props.storyId }[scope.value]))
 const isHot = (a) => (assetTick.value, lib.isHot(scope.value, scopeId.value, a.id))
 function toggleHot(a) { lib.toggleHot(scope.value, scopeId.value, a.id); assetTick.value++ }
-function dropAsset(a) {
-  if (confirm(`Delete the asset "${a.title}"?`)) {
-    lib.removeAsset(a.id)
-    if (session.status === 'signed-in') deleteAsset(a.id)
+// Ассет уходит из моды, а не удаляется.
+//
+// Уровень называет ассет, а не копирует его, и ссылка цела лишь пока названное
+// не меняется. Удалить ассет — сломать каждый уровень, который на нём построен,
+// в том числе чужой и в том числе выпущенный, у которого рекорды привязаны к
+// хешу содержимого. И узнать заранее, кто на него опирается, нельзя.
+//
+// Поэтому улучшить ассет — значит сделать новый, а старый убрать с полки:
+// выбрать его больше нельзя, а всё, что уже на нём стоит, работает.
+function retireAsset(a) {
+  if (confirm(`Retire "${a.title}"? Levels already built on it keep working, but nobody can pick it again.`)) {
+    lib.retireAsset(a.id)
+    if (session.status === 'signed-in') retire(a.id)
     assetTick.value++
   }
 }
@@ -397,10 +471,20 @@ function placeAsset(pt) {
   // второй раз не должен переписать первый. Ссылки на родителя переписываем на
   // новые имена — иначе сборка после вставки указывала бы на чужие части.
   const rename = new Map(parts.map((p) => [p.src.id, newId(p.src.type + '-')]))
+  // Ставится ССЫЛКА, а не копия. Раньше ассет штамповался: его сущности ложились
+  // в уровень целиком. Для кочки незаметно, для настроенного вида шара — нет:
+  // 54 вида на 2706 шаров означали бы пятьдесят копий внешности у каждого.
+  //
+  // В уровне остаётся только то, чем размещение отличается от ассета, — здесь
+  // это сдвиг под курсор. Всё прочее приходит из ассета, а раз он неизменяем,
+  // пара «ссылка плюс отличия» описывает результат однозначно и навсегда.
+  const many = parts.length > 1
   const added = parts.map((p) => ({
     id: rename.get(p.src.id),
     type: p.src.type,
-    data: p.data,
+    asset: a.id,
+    ...(many ? { member: p.src.id } : {}),
+    data: diffFrom(p.src.data, p.data),
     ...(p.src.parent && rename.has(p.src.parent) ? { parent: rename.get(p.src.parent) } : {}),
   }))
 
@@ -412,6 +496,21 @@ function placeAsset(pt) {
 }
 const level = ref(lib.level(props.levelId) || { id: props.levelId, name: 'Level not found', width: 1600, height: 900, gravity: { x: 0, y: 1800 }, goal: 3, entities: [], hot: [] })
 for (const e of level.value.entities) e.id ||= newId(e.type + '-')
+
+// Ссылки разворачиваются один раз, при открытии, и сворачиваются один раз, при
+// сохранении. Разворачивать на лету было бы «правильнее» и хуже: инспектор,
+// холст, выделение и перетаскивание — всё это работает с data напрямую, и
+// подсовывать им то развёрнутое, то свёрнутое значило бы держать в голове, где
+// какое. Автору всё равно, что пришло из ассета, а что он поменял сам.
+//
+// `asset` и `member` при этом остаются на сущности: они и есть то, что надо
+// сохранить обратно.
+const broken = ref([])
+{
+  const shown = resolveLevel(level.value, lib.shelfAll())
+  level.value = shown.level
+  broken.value = shown.missing
+}
 
 const svg = ref(null)
 const view = ref({ x: 0, y: 0, zoom: 1 })
@@ -450,6 +549,56 @@ const inspected = computed(() => {
   return null
 })
 const fields = computed(() => inspected.value?.def.editor.props?.(inspected.value.data) || [])
+
+// Списки в инспекторе. Значения строк правились и раньше, а вот число строк
+// было намертво задано умолчанием сущности: у дорожки — два кадра, у камеры —
+// ноль, то есть пролёт нельзя было завести вовсе. Заготовка новой строки лежит
+// в core/rows.js — там же объяснено, почему она повторяет последнюю.
+function addRow(f) {
+  const list = (inspected.value.data[f.key] ||= [])
+  list.push(blankRow(f, list[list.length - 1]))
+}
+
+function dropRow(f, i) {
+  (inspected.value.data[f.key] || []).splice(i, 1)
+}
+
+// Картинка в клетке строки. Дорога та же, что у поля media: байты уезжают на
+// сервер, обратно приходит ссылка. Без учётной записи нельзя, и об этом сказано
+// словом, а не пустой кнопкой, которая молча ничего не делает.
+// Полка встаёт ПЕРЕД загрузкой, а не рядом с ней: сперва посмотри, нет ли уже
+// такого файла, и только потом неси новый. Обратный порядок приводит к десяти
+// копиям одной связки под разными именами — а связка у шара одна на полсотни.
+function pickRowMedia(row, key, kind = 'image') {
+  openShelf({ kind, current: row[key], take: (url) => { row[key] = url; touched() } })
+}
+
+const shelf = ref(null)
+function openShelf(req) {
+  mediaError.value = ''
+  if (session.status !== 'signed-in') {
+    mediaError.value = 'Sign in first — your files are kept in your account, not in this browser.'
+    return
+  }
+  shelf.value = req
+}
+function takeFromShelf(url) {
+  shelf.value?.take(url)
+  shelf.value = null
+}
+
+function setInRow(row, key, value) {
+  row[key] = value
+  touched()
+}
+
+// Галочка в наборе. Пустой набор значит «во всех» — так же, как в исходнике:
+// часть без перечня поз видна всегда, и таких там две трети.
+function toggleInRow(row, key, opt) {
+  const have = row[key] || []
+  row[key] = have.includes(opt) ? have.filter((v) => v !== opt) : [...have, opt]
+  touched()
+}
 
 // same type + more than one selected + the entity offers a bulk action
 const bulk = computed(() => {
@@ -814,6 +963,10 @@ function save() {
   needsAccount.value = false
 
   const level = snapshot()
+  // Обратно уходят только отличия от ассета: остальное придёт из него, а он
+  // неизменяем. Хранить копию значило бы заводить второй экземпляр того, что и
+  // так лежит рядом, и терять смысл ссылки.
+  level.entities = foldAssets(level.entities, lib.shelfAll())
   lib.saveLevel(level)
 
   // Queued, not awaited. The editor draws what the author already did; getting
@@ -847,45 +1000,24 @@ function touched() {
 const mediaBusy = ref(false)
 const mediaError = ref('')
 
-async function chooseMedia(key) {
-  if (!inspected.value) return
-  mediaError.value = ''
-  if (session.status !== 'signed-in') {
-    mediaError.value = 'Sign in to upload pictures — they are kept in your account, not in this browser.'
-    return
-  }
-  mediaBusy.value = true
-  try {
-    const url = await pickMedia({ kind: 'image' })
-    // Ничего не выбрали — это не ошибка, а передумали.
-    if (url) { inspected.value.data[key] = url; touched() }
-  } catch (e) {
-    mediaError.value = e?.message || 'Could not upload that file'
-  } finally {
-    mediaBusy.value = false
-  }
+
+function chooseFromShelf(key, kind = 'image') {
+  openShelf({
+    kind, current: inspected.value?.data[key],
+    take: (url) => { inspected.value.data[key] = url; touched() },
+  })
 }
 
-async function addMedia(key) {
-  if (!inspected.value) return
-  mediaError.value = ''
-  if (session.status !== 'signed-in') {
-    mediaError.value = 'Sign in to upload pictures — they are kept in your account, not in this browser.'
-    return
-  }
-  mediaBusy.value = true
-  try {
-    const url = await pickMedia({ kind: 'image' })
-    if (url) {
+function addFromShelf(key, kind = 'image') {
+  openShelf({
+    kind, current: '',
+    take: (url) => {
       inspected.value.data[key] = [...(inspected.value.data[key] || []), url]
       touched()
-    }
-  } catch (e) {
-    mediaError.value = e?.message || 'Could not upload that file'
-  } finally {
-    mediaBusy.value = false
-  }
+    },
+  })
 }
+
 
 function dropMedia(key, i) {
   if (!inspected.value) return
@@ -1009,13 +1141,26 @@ function leave() { save(); emit('back') }
 .listrow {
   display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
   background: #101a20; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
+  flex-wrap: wrap;
 }
 .listrow .idx {
   font-family: var(--font-mono); font-size: 11px; color: var(--muted);
   min-width: 14px; text-align: right;
 }
 .listrow label { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); flex: 1; }
-.listrow input { width: 100%; min-width: 0; padding: 4px 6px !important; }
+.listrow label.wide { flex-basis: 100%; }
+.listrow input[type="number"], .listrow input[type="text"] { width: 100%; min-width: 0; padding: 4px 6px !important; }
+.listrow input[type="checkbox"] { width: auto; flex: none; }
+.rowmedia { display: flex; align-items: center; gap: 6px; flex: 1; }
+.rowmedia .thumb.small { width: 26px; height: 26px; object-fit: contain; }
+/* Позы — закрытый список, поэтому набор рисуется галочками, а не строкой через
+   запятую: набрать несуществующую позу нечем. */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.chip {
+  font-size: 10px; padding: 2px 6px; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--muted); border: 1px solid var(--line);
+}
+.chip.on { color: #101a20; background: var(--pipe); border-color: var(--pipe); }
 .tip {
   margin: 0 0 14px; padding: 8px 10px; border-radius: 8px;
   background: rgba(111, 192, 234, 0.08); border: 1px solid rgba(111, 192, 234, 0.25);

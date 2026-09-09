@@ -152,7 +152,7 @@ export default defineEntity({
       return [
         { key: 'closed', label: 'Close the path', type: 'bool' },
         {
-          key: 'segs', type: 'list', label: 'Segments',
+          key: 'segs', type: 'list', fromCanvas: true, label: 'Segments',
           note: 'Speed in px/s, pause in seconds at the end of a segment',
           fields: [
             { key: 'speed', label: 'speed', min: -600, max: 600, step: 10 },

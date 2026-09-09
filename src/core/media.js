@@ -12,6 +12,13 @@ export async function uploadMedia(file) {
   return media.url
 }
 
+/**
+ * Что уже залито.
+ *
+ * Долго было написано и не использовано: пока файл был один на обложку, выбора
+ * не требовалось. Потребовался, когда у шара появились части — одна связка
+ * стоит у полусотни шаров, — и звук, которого у шара два десятка на события.
+ */
 export const listMedia = () => api.get('/api/media').then((r) => r.media)
 
 /**
@@ -22,10 +29,12 @@ export const listMedia = () => api.get('/api/media').then((r) => r.media)
  * которая существует только в этом браузере, тогда как всё остальное, что
  * делает автор, живёт в аккаунте.
  */
+const ACCEPT = { image: 'image/*', video: 'video/*', sound: 'audio/*' }
+
 export async function pickMedia({ kind = 'image' } = {}) {
   const file = await pickImage({
     raw: true,
-    accept: kind === 'video' ? 'video/*' : 'image/*',
+    accept: ACCEPT[kind] || ACCEPT.image,
   }).catch(() => null)
 
   return file ? uploadMedia(file) : null

@@ -197,11 +197,12 @@
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import RateLevel from '../components/RateLevel.vue'
 import { CATEGORY, SCOPE, submitRun } from '../core/records.js'
+import { resolveLevel } from '../core/assets.js'
 import { session } from '../core/session.js'
 import { RULES_VERSION } from '../core/releases.js'
 import WorldCanvas from '../components/WorldCanvas.vue'
 import Timeline from '../components/Timeline.vue'
-import { markDone } from '../core/library.js'
+import { markDone, shelfAll as shelfAssets } from '../core/library.js'
 import { saveRun, bestRun, formatTime, KIND } from '../core/replays.js'
 import { seedFor, checkRecord } from '../core/releases.js'
 import { contentFor } from '../core/content.js'
@@ -275,7 +276,9 @@ const saved = ref(false)
 // version, and the content store resolves it (local for now, the server
 // later).
 const resolved = shallowRef(null)
-const playLevel = computed(() => resolved.value || props.level)
+// Ссылки на ассеты разворачиваются здесь, перед игрой: мир про ассеты не знает
+// и знать не должен — он получает готовый список сущностей.
+const playLevel = computed(() => resolveLevel(resolved.value || props.level, shelfAssets()).level)
 // until the version arrives there is nothing to play: we would be showing a
 // different level
 const loading = ref(props.mode === 'replay')

@@ -133,7 +133,7 @@ export default defineEntity({
     deleteHandles: () => false,
     props: () => [
       {
-        key: 'keys', type: 'list', label: 'Keyframes',
+        key: 'keys', type: 'list', grow: true, label: 'Keyframes',
         note: 'One row per moment: when, how far from the origin, and at what angle.',
         fields: [
           { key: 't', label: 'sec', min: 0, max: 120, step: 0.1 },

@@ -270,21 +270,58 @@ const draw = async (path, props) => {
     'links',                  // групповой операцией
     'color', 'fill', 'edge', 'linkColor', 'inner', 'surface', 'panel', 'fireColor',
   ])
-  // Известный и названный пробел: покадровую анимацию импортёр кладёт, а руками
-  // её задать нечем — для этого нужен редактор дорожек, а не поле.
-  const known = new Set(['picture.anim'])
-
+  // Закрытых полей не осталось. Раньше здесь был назван один — покадровая
+  // анимация картинки: импортёр её клал, а руками задать было нечем. Она стала
+  // списком кадров, как у дорожки, и открылась обычным полем.
   const shut = []
+  // Список, в который нельзя добавить строку, открыт только наполовину: автор
+  // правит то, что уже лежит, а завести своё не может. Именно так пролёт камеры
+  // числился доступным, хотя строк у него ноль и взяться им было неоткуда.
+  // Проверка ловит это отдельно, потому что по одному имени поля не видно.
+  const half = []
+
   for (const def of allEntities()) {
-    const props = new Set((def.editor?.props?.(def.defaults()) || []).map((f) => f.key))
-    for (const key of Object.keys(def.defaults())) {
+    const data = def.defaults()
+    const fields = def.editor?.props?.(data) || []
+    const props = new Set(fields.map((f) => f.key))
+    for (const key of Object.keys(data)) {
       const id = `${def.type}.${key}`
-      if (props.has(key) || onCanvas.has(key) || known.has(id)) continue
+      if (props.has(key) || onCanvas.has(key)) continue
       shut.push(id)
+    }
+    for (const f of fields) {
+      // `fromCanvas` — строки берутся жестом, а не кнопкой: у рельсов их ровно
+      // столько, сколько точек в нарисованном пути.
+      if (f.type !== 'list' || f.grow || f.fromCanvas) continue
+      if (!(data[f.key] || []).length) half.push(`${def.type}.${f.key}`)
     }
   }
   check('всё, что кладёт импортёр, автор может задать и сам', !shut.length,
-    shut.length ? `недоступно: ${shut.join(', ')}` : `кроме названного: ${[...known].join(', ')}`)
+    shut.length ? `недоступно: ${shut.join(', ')}` : 'закрытых полей нет')
+  check('и списки можно наполнить, а не только подправить', !half.length,
+    half.length ? `строку не завести: ${half.join(', ')}` : 'у каждого списка есть откуда взяться строкам')
+
+  // Кнопка «добавить» бесполезна, если строка выходит негодной. Проверяем
+  // заготовку каждого растущего списка: у неё должны быть все клетки, и первая
+  // строка не имеет права обнулить то, чей ноль означает «исчезло».
+  const { blankRow } = await server.ssrLoadModule('/src/core/rows.js')
+  const bad = []
+  for (const def of allEntities()) {
+    for (const f of def.editor?.props?.(def.defaults()) || []) {
+      if (f.type !== 'list' || !f.grow) continue
+      const row = blankRow(f, undefined)
+      const keys = f.fields.map((s) => s.key)
+      if (!keys.every((k) => row[k] !== undefined)) { bad.push(`${def.type}.${f.key}: неполная строка`); continue }
+      // Нейтраль названа полем — проверяем, что она до строки доехала.
+      for (const s of f.fields) {
+        if (s.def !== undefined && row[s.key] !== s.def) bad.push(`${def.type}.${f.key}.${s.key}: ${row[s.key]} вместо ${s.def}`)
+      }
+      // Вторая строка повторяет первую: кадр рядом с предыдущим, а не в нуле.
+      const next = blankRow(f, row)
+      if (JSON.stringify(next) !== JSON.stringify(row)) bad.push(`${def.type}.${f.key}: вторая строка не повторила первую`)
+    }
+  }
+  check('новая строка выходит годной', !bad.length, bad.length ? bad.join('; ') : 'заготовки полные')
 }
 
 await server.close()

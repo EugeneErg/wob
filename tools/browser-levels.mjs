@@ -65,26 +65,61 @@ await shot('3-карта-главы')
 say('история: ' + (story || 'не найдена'))
 say('на карте: ' + (await labels()).slice(0, 8).join(' | '))
 
-// Внутрь главы — двойным щелчком по её области, как написано в подсказке внизу.
-const area = await page.$('.area')
-if (area) { await area.click({ clickCount: 2 }); await wait(1800) }
+// Внутрь главы — двойным щелчком по её точке на карте истории.
+//
+// Раньше здесь щёлкали по `.area`, и прогон молча оставался на карте истории:
+// дальше он считал фигуры на ней и рапортовал, что уровень «пустой». Пустым был
+// не уровень, а экран, до которого прогон не дошёл.
+await page.evaluate(() => {
+  const n = document.querySelector('.pt')
+  if (n) n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+})
+await wait(2200)
 await shot('4-карта-главы')
 say('в главе: ' + (await labels()).slice(0, 8).join(' | '))
 
-// Первый уровень: точка на карте, затем запуск.
+// Уровень открывается двойным щелчком по узлу карты.
+//
+// Здесь два места, на которых этот прогон молча стоял и рапортовал «пусто».
+//
+// Узел на карте ГЛАВЫ — это `.node`, а `.pt` бывает только на карте истории.
+// Селектор был от соседнего экрана и просто ничего не находил.
+//
+// И щелчок должен быть настоящим. `click({ clickCount: 2 })` одним вызовом не
+// порождает dblclick, а обработчик слушает именно его; синтетическое событие
+// на элементе работает, но лучше сперва щёлкнуть мышью — так проверяется то,
+// что делает человек, а не то, что умеет DOM.
 const node = await page.evaluate(() => {
-  const n = document.querySelector('.pt')
+  const n = document.querySelector('.node')
   if (!n) return null
-  n.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  return n.textContent.trim().slice(0, 40) || 'точка'
+  const r = n.getBoundingClientRect()
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, cap: (n.textContent || '').trim().slice(0, 40) }
 })
-await wait(1200)
-say('точка: ' + (node || 'не найдена'))
-for (const t of ['Play', 'Test', 'Открыть', 'Edit']) {
-  if (await clickText(t)) { say('запуск через «' + t + '»'); break }
+if (node) {
+  // Сперва настоящий щелчок мышью — так проверяется то, что делает человек.
+  // Синтетическое событие следом: `click({ clickCount: 2 })` одним вызовом не
+  // порождает dblclick, а обработчик слушает именно его.
+  await page.mouse.click(node.x, node.y); await wait(80)
+  await page.mouse.click(node.x, node.y); await wait(300)
+  await page.evaluate(() => {
+    const n = document.querySelector('.node')
+    if (n) n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  })
+  await wait(2500)
 }
-await wait(3000)
-await shot('5-уровень')
+say('уровень: ' + (node?.cap || 'узел не найден'))
+await shot('5-редактор')
+
+// В редакторе камера стоит там, где её оставили, и шары бывают за кадром.
+// Запускаем игру: она ставит камеру по уровню.
+if (await clickText('Test')) say('запущен')
+await wait(3500)
+await shot('6-игра')
+
+// Картинки шаров: они приходят из ассета, а не из уровня, и это единственное
+// место, где видно, доехал ли вид шара до экрана целиком.
+say('картинок шаров: ' + await page.evaluate(() =>
+  [...document.querySelectorAll('image')].filter((i) => (i.getAttribute('href') || '').includes('/api/media/')).length))
 
 // Что доехало до экрана. Считаем по тегам: так видно, есть ли картинки,
 // многоугольники рельефа и шары, а не только «что-то нарисовалось».

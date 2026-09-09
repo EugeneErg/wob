@@ -187,10 +187,13 @@ export const saveAsset = (asset) => enqueue({
   body: { title: asset.title, entities: asset.entities },
 })
 
-export const deleteAsset = (assetId) => enqueue({
+// Ассет не удаляется, а уходит из моды: на него ссылаются уровни, в том числе
+// чужие и выпущенные, и узнать заранее, кто именно, нельзя. Устаревший исчезает
+// с полки и продолжает разрешаться там, где уже стоит.
+export const retireAsset = (assetId) => enqueue({
   storyId: null,
-  method: 'del',
-  path: `/api/assets/${assetId}`,
+  method: 'post',
+  path: `/api/assets/${assetId}/retire`,
   body: {},
 })
 

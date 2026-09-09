@@ -212,7 +212,10 @@ export const stories = () => library().stories
 export const story = (id) => library().stories.find((s) => s.id === id) || null
 export const chapter = (id) => library().chapters.find((c) => c.id === id) || null
 export const level = (id) => library().levels.find((l) => l.id === id) || null
-export const assets = () => library().assets
+// Полка: устаревшее не предлагаем. Разрешать ссылки на него по-прежнему надо,
+// поэтому всё, что лежит, отдаёт shelfAll().
+export const assets = () => library().assets.filter((a) => !a.retired)
+export const shelfAll = () => library().assets
 
 export const chaptersOf = (storyId) =>
   (story(storyId)?.chapters || []).map(chapter).filter(Boolean)
@@ -522,9 +525,23 @@ export function createAsset({ id, title, entities }) {
 // принадлежит каждому из них: тот, кто искал мотор, найдёт мотор с рычагом.
 export const assetTypes = (a) => [...new Set((a.entities || []).map((e) => e.type))]
 
-export function removeAsset(id) {
+/**
+ * Ассет уходит из моды, а не удаляется.
+ *
+ * Уровень называет ассет, а не копирует его, и ссылка цела лишь пока названное
+ * не меняется. Удалить — сломать каждый уровень, который на нём построен, в том
+ * числе чужой и в том числе выпущенный, где рекорды привязаны к хешу
+ * содержимого; а узнать заранее, кто опирается, нельзя.
+ *
+ * Устаревший остаётся в библиотеке и разрешается по-прежнему — иначе уровень,
+ * который на нём стоит, стало бы нечем нарисовать. Пропадает он только с полки.
+ */
+export function retireAsset(id) {
   const lib = library()
-  lib.assets = lib.assets.filter((a) => a.id !== id)
+  const a = lib.assets.find((x) => x.id === id)
+  if (a) a.retired = true
+  // Из горячих списков убираем: они про «что предложить», а предлагать
+  // устаревшее незачем.
   for (const holder of [...lib.stories, ...lib.chapters, ...lib.levels]) {
     if (holder.hot) holder.hot = holder.hot.filter((x) => x !== id)
   }

@@ -1,6 +1,6 @@
 import { defineEntity } from '../../core/registry.js'
 import { LAYERS } from '../../core/globals.js'
-import { sample, phase } from '../../core/anim.js'
+import { sample, phase, tracksOf } from '../../core/anim.js'
 
 // Картинка — декорация и ничего больше. Тел не заводит, ни с чем не
 // сталкивается, на прогон не влияет.
@@ -51,21 +51,30 @@ function corners(d) {
 
 // Что анимация делает с картинкой в этот момент.
 //
-// Дорожки складываются с полями, а не заменяют их: автор поставил картинку и
-// задал ей размер, а анимация лишь качает её вокруг этого.
+// ЗДЕСЬ ОСТАЛАСЬ ТОЛЬКО ОТРИСОВКА
 //
-// Сам разбор таблицы лежит в core/anim.js: он ничего не знает про картинки и
-// нужен ещё и дорожке, которая двигает привязанное к ней.
-function animate(a, t) {
-  if (!a) return null
-  const at = phase(t, a.dur, a.loop)
+// Переноса и поворота тут нет намеренно. Это движение, а движение в этом движке
+// уже умеют трое — мотор, рельсы и дорожка, — и оно проходит через родство, то
+// есть одинаково годится и телу, и рисунку. Четвёртый способ двигать, доступный
+// одной лишь картинке, был бы способом сделать то же самое иначе.
+//
+// Масштаб и прозрачность через родство не провезти: кадр несёт положение и
+// больше ничего. Они и остались — как свойства отрисовки, рядом с яркостью.
+//
+// Кадры хранятся строками «момент и все значения сразу» — так же, как у
+// дорожки, и по той же причине: строку автор правит в инспекторе, а набор
+// отдельных дорожек «по свойству» правится только редактором дорожек, которого
+// нет. Раскладка строк в дорожки лежит в core/anim.js.
+const DRAWN = ['sx', 'sy', 'alpha']
+
+function animate(data, t) {
+  if (!data.anim?.length) return null
+  const at = phase(t, data.animDur, data.animLoop)
+  const tr = tracksOf(data.anim, DRAWN)
   return {
-    dx: sample(a.dx, at) || 0,
-    dy: sample(a.dy, at) || 0,
-    sx: sample(a.sx, at) ?? 1,
-    sy: sample(a.sy, at) ?? 1,
-    rot: sample(a.rot, at) || 0,
-    alpha: sample(a.alpha, at),
+    sx: sample(tr.sx, at) ?? 1,
+    sy: sample(tr.sy, at) ?? 1,
+    alpha: sample(tr.alpha, at),
   }
 }
 
@@ -86,23 +95,31 @@ export default defineEntity({
     tint: 1,          // яркость: 1 — как есть, 0 — силуэт
     flipX: false,
     flipY: false,
-    // Покадровая анимация: дорожки «секунда, значение». Что не задано, то не
-    // двигается. null — картинка стоит.
-    anim: null,
+    // Покадровая анимация отрисовки: строка на момент. Пустой список — картинка
+    // просто стоит. Двигать и крутить её умеет дорожка, к которой её привязали.
+    anim: [],
+    animDur: 2,
+    animLoop: true,
   }),
 
   // Тел нет. spawn не нужен вовсе — мир зовёт его, только если он объявлен.
 
   shapes(data, rt, ctx) {
-    const a = animate(data.anim, ctx?.time || 0)
+    const a = animate(data, ctx?.time || 0)
     // Масштаб тянет картинку от середины: иначе она уползала бы вправо-вниз,
     // и качающийся лист уходил бы с ветки.
     const w = data.w * (a?.sx ?? 1)
     const h = data.h * (a?.sy ?? 1)
-    const [x0, y0] = ctx ? ctx.place(data.x, data.y) : [data.x, data.y]
-    const x = x0 + (a?.dx || 0) - (w - data.w) / 2
-    const y = y0 + (a?.dy || 0) - (h - data.h) / 2
-    const rot = (data.rot || 0) + (a?.rot || 0) + (ctx?.angle || 0) / RAD
+    // Возим середину, а не угол. Разницы нет, пока родитель только двигает, но
+    // как только он ещё и крутит, угол уезжает по своей окружности, а картинка
+    // всё равно поворачивается вокруг своей середины — и уползает с места.
+    // Середина же остаётся там, куда её привёл поворот.
+    const [cx, cy] = ctx
+      ? ctx.place(data.x + data.w / 2, data.y + data.h / 2)
+      : [data.x + data.w / 2, data.y + data.h / 2]
+    const x = cx - w / 2
+    const y = cy - h / 2
+    const rot = (data.rot || 0) + (ctx?.angle || 0) / RAD
     const layer = data.depth ?? (LAYERS.background + 10)
 
     // Картинки ещё нет. Молча не рисовать нельзя: в редакторе сущность станет
@@ -234,6 +251,19 @@ export default defineEntity({
       { key: 'flipX', label: 'Mirror horizontally', type: 'bool' },
       { key: 'flipY', label: 'Mirror vertically', type: 'bool' },
       {
+        key: 'anim', type: 'list', grow: true, label: 'Animation',
+        note: 'One row per moment: the size multipliers and the opacity at that second. '
+          + 'To move or spin it, attach it to a track instead.',
+        fields: [
+          { key: 't', label: 'sec', min: 0, max: 120, step: 0.1 },
+          { key: 'sx', label: 'w×', min: 0, max: 8, step: 0.05, def: 1 },
+          { key: 'sy', label: 'h×', min: 0, max: 8, step: 0.05, def: 1 },
+          { key: 'alpha', label: 'opacity', min: 0, max: 1, step: 0.05, def: 1 },
+        ],
+      },
+      { key: 'animDur', label: 'Animation loop, seconds', type: 'range', min: 0, max: 120, step: 0.1 },
+      { key: 'animLoop', label: 'Repeat the animation', type: 'bool' },
+      {
         key: 'fit',
         label: 'Fitting',
         type: 'select',
@@ -250,6 +280,7 @@ export default defineEntity({
 const blank = () => ({
   x: 0, y: 0, w: 320, h: 200, rot: 0, opacity: 1,
   depth: LAYERS.background + 10, src: '', fit: 'none', tint: 1, flipX: false, flipY: false,
+  anim: [], animDur: 2, animLoop: true,
 })
 
 function rectOf(draft) {

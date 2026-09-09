@@ -173,7 +173,7 @@ export default defineEntity({
       { key: 'restitution', label: 'Bounciness', type: 'range', min: 0, max: 1, step: 0.05, global: true },
       { key: 'static', label: 'Fixed in place', type: 'bool' },
       {
-        key: 'pivots', type: 'list', label: 'Pivots',
+        key: 'pivots', type: 'list', grow: true, label: 'Pivots',
         note: 'A pivot nobody else shares is fixed to the world; two bodies sharing one turn against each other',
         fields: [
           { key: 0, label: 'x', min: -20000, max: 20000, step: 1 },

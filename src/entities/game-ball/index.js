@@ -103,7 +103,162 @@ const blank = () => ({
     wakeDist: 0,
     color: '#e2704a',
     linkColor: '#f0b48c',
+    // Связка картинкой. Пустая — связь рисуется линией, как рисовалась всегда.
+    linkSrc: '',
+    linkWidth: 0.6,   // толщина в долях диаметра шара
+    // Части: слоёные спрайты поверх тела. Пустой список — шар рисуется кружком,
+    // как рисовался всегда. Одна картинка на весь шар не годится: в наборах, ради
+    // которых это затевалось, у шара их в среднем больше двух, и они двигаются
+    // порознь — глаза смотрят, крылья машут, блик появляется только в конструкции.
+    parts: [],
+    // Размер шара в отдельных позах: в исходнике это statescales.
+    sizes: [],
+    // Волны: синусная анимация частей. Отдельным списком, а не внутри части, по
+    // двум причинам. В исходнике так же — синус лежит рядом с частью и ссылается
+    // на неё по имени. И одна волна нередко качает несколько частей сразу
+    // («lefteye,righteye»), то есть внутрь части она не помещается.
+    waves: [],
+    // Звуки на события. Строка на событие: что играть и как громко.
+    sounds: [],
+    // Можно ли его засасывать. У трети видов в наборе засасывание выключено
+    // намеренно; раньше в устье уезжал любой, кто до него дошёл.
+    suckable: true,
   })
+
+// --- события ------------------------------------------------------------------
+//
+// Список закрытый и расширяется кодом, по той же причине, что и позы: событие,
+// которое никто не подаёт, — это звук, который никогда не сыграет, и автор
+// узнает об этом, не услышав его.
+//
+// Все двадцать два взяты из описания чужого формата целиком, а не «те, что
+// встретились»: переносится всё, значит встретится всё.
+export const EVENTS_OF_BALL = [
+  'attach', 'attachcloser', 'bounce', 'collidediff', 'collidegeom', 'collidesame',
+  'death', 'deathfall', 'detached', 'detaching', 'detonate', 'drop', 'exit',
+  'extinguish', 'ignite', 'land', 'marker', 'pickup', 'snap', 'suction', 'throw',
+]
+
+// Сколько звук держится объявленным.
+//
+// ПОЧЕМУ ОБЪЯВЛЕНИЕ, А НЕ «СЫГРАТЬ»
+//
+// Проигрыватель устроен сверкой: мир каждый кадр говорит, что ДОЛЖНО звучать
+// сейчас, и это несущее — время в игре идёт не только вперёд, повтор прыгает
+// назад и крутится на удвоенной скорости. Событийное «сыграть» пришлось бы
+// отматывать вручную, и каждый случай был бы свой.
+//
+// Поэтому одноразовый звук тоже объявляется — просто недолго. Шар помнит, что
+// подал событие, и держит его объявленным, пока не истечёт срок. При отмотке
+// назад это состояние пересчитывается вместе со всем остальным, и ничего
+// отматывать не приходится.
+const SHOT = 2.5
+
+// Подать событие. Звук найдётся, только если автор его назначил, — молчание
+// здесь нормальный исход, а не пропущенный случай.
+function fire(rt, data, event) {
+  const row = (data.sounds || []).find((r) => r.event === event && r.src)
+  if (!row) return
+  rt.shots.push({ src: row.src, volume: row.volume ?? 1, until: (rt.t || 0) + SHOT, n: rt.shotN++ })
+}
+
+// Что волна качает. Четыре величины вместо пары «вид × ось» из исходника:
+// «перенос по x» и «масштаб по y» — это и есть все сочетания, и названные
+// прямо они читаются лучше, чем два поля, которые надо перемножать в уме.
+export const WAVED = ['dx', 'dy', 'sx', 'sy']
+
+// Сколько волна даёт в этот момент.
+//
+// Частота в герцах, сдвиг в долях круга (1 = полный оборот), размах — в долях
+// радиуса для переноса и в долях единицы для масштаба.
+//
+// РАЗБРОС ПРИБАВЛЯЕТСЯ, А НЕ УМНОЖАЕТ, И ОН ОДНОСТОРОННИЙ
+//
+// По описанию формата игра выбирает каждому шару случайное число из отрезка
+// [0, разброс] и применяет его ко всем волнам обёрнутой группы. Не «плюс-минус»
+// и не «во столько-то раз»: у частоты разброс — тоже герцы, у размаха — те же
+// доли. Я сперва сделал множитель в обе стороны, и это давало другую картину.
+//
+// Разброс берётся на группу, а не на волну. В исходнике `sinvariance`
+// оборачивает набор синусов целиком, и это несущее: у ходьбы качаются тело и
+// оба глаза, и если каждому достанется своя фаза, походка развалится.
+function waveAt(w, t, jitter) {
+  const j = jitter(w.group || 0)
+  const freq = (w.freq || 0) + (w.vFreq || 0) * j.f
+  const amp = (w.amp || 0) + (w.vAmp || 0) * j.a
+  const shift = (w.shift || 0) + (w.vShift || 0) * j.s
+  return amp * Math.sin((t * freq + shift) * Math.PI * 2)
+}
+
+// Своё число на каждую группу и каждый шар, одно и то же от кадра к кадру, из
+// отрезка [0, 1]. Считается из фазы шара, которая уже есть и уже случайна, —
+// заводить второй источник случайности ради этого незачем.
+const frac = (v) => v - Math.floor(v)
+const jitterFor = (rt) => (group) => {
+  const base = (rt?.phase ?? 0) * 97.13 + group * 131.7
+  return {
+    f: frac(Math.sin(base) * 43758.5453),
+    a: frac(Math.sin(base + 1.7) * 43758.5453),
+    s: frac(Math.sin(base + 3.9) * 43758.5453),
+  }
+}
+
+// --- позы --------------------------------------------------------------------
+//
+// Поза — это то, чем шар выглядит занятым. Не то же самое, что `rt.state`, и не
+// то же самое, что физический профиль, и путать их дорого:
+//
+//   профиль  — вес и радиус. Их ровно три: свободный, в конструкции, спящий;
+//   rt.state — что шар делает в решателе: ходит, лезет, его тащат;
+//   поза     — что показывать. Из первых двух выводится, сама ничего не решает.
+//
+// СПИСОК ЗАКРЫТЫЙ И РАСШИРЯЕТСЯ ТОЛЬКО КОДОМ
+//
+// Соблазн был сделать позу просто именем, чтобы автор заводил свои. Отказались
+// сознательно: имя, которое никто не выставляет, — это часть, которая никогда
+// не покажется, и автор узнает об этом, только не увидев её в игре. Раз поза
+// закрыта, редактор предлагает готовый список, и промахнуться нечем.
+//
+// Отсюда же следствие для переноса: позу из чужого формата, которой у нас нет,
+// надо не «сохранить именем», а завести в движке. Иначе полной конвертируемости
+// не будет.
+export const POSES = [
+  'stand',     // свободен и стоит
+  'fall',      // свободен и летит
+  'built',     // часть конструкции
+  'walk',      // идёт по конструкции
+  'climb',     // залезает на неё
+  'drag',      // в руке у игрока
+  'pull',      // его вынимают из конструкции
+  'asleep',    // спит
+  'stuck',     // прилип к поверхности и ни к чему не прицеплен
+  'stuckBuilt',    // прилип и при этом держит конструкцию
+  'stuckPull',     // прилип, и его вынимают из конструкции
+  'pipe',      // его засасывает
+]
+
+// Порог падения. Правило автора: свободный шар, движущийся по вертикали,
+// падает. Голое «скорость не ноль» не годится — на кромке контакта она дрожит
+// около нуля, и части мигали бы каждый кадр. Порог взят заметно выше этого
+// дрожания и заметно ниже настоящего падения: за кадр при 60 Гц свободное
+// падение набирает около 30 px/с.
+const FALL_SPEED = 40
+
+export function poseOf(rt, data) {
+  if (!rt) return 'stand'
+  // Прилипание сочетается с тем, что шар делает, а не заменяет его: в исходнике
+  // это три отдельных состояния, а не одно. Прилипший якорь и прилипший шар,
+  // который держит постройку, выглядят по-разному.
+  if (rt.state === 'pull') return rt.stuck ? 'stuckPull' : 'pull'
+  if (rt.state === 'drag') return 'drag'
+  if (rt.asleep) return 'asleep'
+  if (rt.state === 'walk') return 'walk'
+  if (rt.state === 'climb') return 'climb'
+  if (rt.state === 'built') return rt.stuck ? 'stuckBuilt' : 'built'
+  if (rt.stuck) return 'stuck'
+  if (data?.suckable !== false && rt.p && rt.p.suction > 0) return 'pipe'
+  return rt.p && Math.abs(rt.p.vy) > FALL_SPEED ? 'fall' : 'stand'
+}
 
 export default defineEntity({
   type: 'game-ball',
@@ -133,11 +288,51 @@ export default defineEntity({
       asleep: !!data.asleep, called: false, hover: false,
       cd: 0, dir: ctx.rng.sign(), pause: 0, retreat: 0, look: { x: 0, y: 1 },
       phase: ctx.rng.range(0, Math.PI * 2), rate: ctx.rng.range(3.0, 4.8), gait: 1,
+      // Поданные события, пока они ещё объявлены. Не журнал: список чистится по
+      // сроку, и при отмотке пересчитывается вместе со всем остальным.
+      shots: [], shotN: 0, was: null, wasContact: false,
     }
   },
 
   update(rt, ctx, dt, data) {
     const p = rt.p
+    // Своё время шара. Волнам нужно время, а shapes() его не получает: у неё
+    // есть только data и rt. Копим здесь, как уже копится походка.
+    rt.t = (rt.t || 0) + dt
+
+    // --- события -------------------------------------------------------------
+    // Подаются здесь, из переходов, которые решатель и так делает: отдельного
+    // журнала событий нет и заводить его незачем — что изменилось, видно по
+    // сравнению с прошлым кадром.
+    rt.shots = rt.shots.filter((sh) => sh.until > rt.t)
+    const was = rt.was
+    if (was !== rt.state) {
+      if (rt.state === 'built' && was !== 'built') fire(rt, data, 'attach')
+      if (rt.state === 'drag') fire(rt, data, 'pickup')
+      if (rt.state === 'pull') fire(rt, data, 'detaching')
+      if (was === 'pull' && rt.state !== 'pull') fire(rt, data, 'detached')
+      if (was === 'drag' && rt.state === 'free') fire(rt, data, 'throw')
+      if (was === 'built' && rt.state === 'free') fire(rt, data, 'drop')
+      rt.was = rt.state
+    }
+    // Касание земли. Признака «стою на чём-то» у точки нет, поэтому щупаем
+    // поверхность чуть ниже — тем же способом, каким шар уже ищет, куда шагать.
+    //
+    // Считаем по ПОЯВЛЕНИЮ касания, а не по его наличию: иначе лежащий шар
+    // подавал бы «приземлился» каждый кадр, и звук слился бы в непрерывный гул.
+    const touching = !!ctx.surfaceAt(p.x, p.y + p.radius + 2)
+    if (touching && !rt.wasContact) {
+      // Удар и приземление — одно и то же касание, отличается только скоростью.
+      fire(rt, data, Math.abs(rt.fallV || 0) > 600 ? 'bounce' : 'land')
+    }
+    rt.wasContact = touching
+    rt.fallV = touching ? 0 : p.vy
+
+    // Объявляем поданное. Не «играем»: сущность не знает ни про звуковую
+    // подсистему, ни про то, звучит ли уже что-то. У каждого подания свой
+    // номер, иначе два одинаковых события подряд слились бы в одно.
+    for (const sh of rt.shots) ctx.sound({ id: sh.n, src: sh.src, volume: sh.volume, loop: false })
+
     rt.links = rt.links.filter((l) => !l.removed)
     if (p.y > ctx.bounds.y + ctx.bounds.h + 400) { ctx.emit('ball:lost'); ctx.despawnSelf(); return }
 
@@ -316,6 +511,28 @@ export default defineEntity({
     for (const l of rt?.links || []) {
       if (l.visible === false) continue
       const strain = clamp(l.tension / (l.breakForce || 1), 0, 1)
+      // Связка картинкой. В исходнике связь — всегда растр, натянутый между
+      // двумя шарами, а не линия: у неё видны волокна, узлы на концах и своя
+      // толщина. Пока картинки нет, рисуем как рисовали — двумя линиями.
+      if (data.linkSrc) {
+        const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y
+        const len = Math.hypot(dx, dy) || 1e-9
+        // Толщина в долях радиуса: шар меняет размер, связка обязана за ним.
+        const th = (data.linkWidth ?? 0.6) * r * 2
+        out.push({
+          k: 'image', layer: LAYERS.structure,
+          src: data.linkSrc,
+          // Растр кладётся вдоль отрезка и поворачивается вокруг своей
+          // середины — потому и считаем от середины, а не от конца.
+          x: (l.a.x + l.b.x) / 2 - len / 2,
+          y: (l.a.y + l.b.y) / 2 - th / 2,
+          w: len, h: th,
+          rot: Math.atan2(dy, dx) * 180 / Math.PI,
+          fit: 'none',
+          opacity: 1,
+        })
+        continue
+      }
       out.push({
         k: 'line', layer: LAYERS.structure,
         x1: l.a.x, y1: l.a.y, x2: l.b.x, y2: l.b.y,
@@ -363,15 +580,152 @@ export default defineEntity({
     const alpha = data.opacity ?? 1
     const moving = st === 'walk' || (st === 'free' && !rt?.asleep)
     const sq = moving ? ((rt?.gait ?? 1) - 0.5) * 0.26 : 0
-    out.push(sq
+    const bodyShape = sq
       ? { k: 'ellipse', layer, x, y, rx: r * (1 + sq), ry: r * (1 - sq), fill: data.color, stroke: '#7a2f14', sw: 2.5, opacity: ghost && !ok ? 0.65 : 1 }
-      : { k: 'circle', layer, x, y, r, fill: data.color, stroke: '#7a2f14', sw: 2.5, opacity: ghost && !ok ? 0.65 : 1 })
+      : { k: 'circle', layer, x, y, r, fill: data.color, stroke: '#7a2f14', sw: 2.5, opacity: ghost && !ok ? 0.65 : 1 }
+    out.push(bodyShape)
 
     // прозрачность красит только тело: глаза остаются видимыми
     if (alpha < 1) for (const sh of out.slice(bodyFrom)) sh.opacity = (sh.opacity ?? 1) * alpha
 
     const look = rt?.look || { x: 0, y: 1 }
     const ex = r * 0.36, ey = -r * 0.18
+
+    // --- части ---------------------------------------------------------------
+    // Спрайты поверх тела. Часть видна, если её список поз пуст или содержит
+    // текущую, — так же, как в исходнике, где две трети частей списка не имеют
+    // и видны всегда.
+    //
+    // Кружок остаётся, только пока рисовать больше нечего.
+    //
+    // Сперва было решено, что части ложатся ПОВЕРХ кружка и не заменяют его:
+    // шар без картинок обязан остаться видимым, иначе автор, поставивший его в
+    // редакторе, увидит пустоту. Причина верная, а вывод из неё был слишком
+    // широкий. Когда картинки есть, они и ЕСТЬ тело, а кружок под ними — второе
+    // тело, нарисованное поверх первого. У блока это особенно заметно: его
+    // картинка 200×50, а кружок вокруг неё радиусом сто.
+    //
+    // Поэтому кружок убирается, если в этой позе нарисовалась хоть одна часть.
+    // Условие именно «в этой позе»: у шара могут быть части только для
+    // конструкции, и свободным он обязан остаться видимым.
+    const parts = data.parts || []
+    const drawnParts = []
+    if (parts.length) {
+      const pose = poseOf(rt, data)
+      const spin = (p && p.spin) || 0
+      const t = rt?.t || 0
+      const jitter = jitterFor(rt)
+      // Волны складываются: у ходьбы тело одновременно сжимается по x, тянется
+      // по y и подпрыгивает. Три волны на одну часть — обычное дело.
+      const waves = (data.waves || []).filter((w) => !w.pose || w.pose === pose)
+      // Размер по позе. В исходнике это `statescales`: шар в конструкции бывает
+      // заметно крупнее свободного. Множитель общий на все части — иначе
+      // раздутое тело разъехалось бы со своими глазами.
+      const byPose = (data.sizes || []).find((r) => r.pose === pose)
+      const poseScale = byPose ? (byPose.scale || 1) : 1
+      // Выбор одной части из нескольких. В исходнике у части бывает список
+      // картинок, и игра берёт случайную НА КАЖДЫЙ ШАР — так тело набирается из
+      // разных капель и шары одного вида перестают быть близнецами.
+      //
+      // У нас это не список внутри клетки, а несколько частей с общим номером
+      // выбора: клетка остаётся одной картинкой, автор видит все варианты
+      // строками и может править каждый. Ноль означает «не выбирается».
+      const groups = new Map()
+      for (const part of parts) {
+        if (!part.pick) continue
+        const list = groups.get(part.pick) || []
+        list.push(part)
+        groups.set(part.pick, list)
+      }
+      const chosen = new Map()
+      for (const [g, list] of groups) {
+        const roll = frac(Math.sin((rt?.phase ?? 0) * 71.7 + g * 29.3) * 43758.5453)
+        chosen.set(g, list[Math.min(list.length - 1, Math.floor(roll * list.length))])
+      }
+      for (const part of parts) {
+        if (!part.src) continue
+        if (part.pick && chosen.get(part.pick) !== part) continue
+        const on = !part.poses?.length || part.poses.includes(pose)
+        if (!on) continue
+        const add = { dx: 0, dy: 0, sx: 0, sy: 0 }
+        for (const w of waves) {
+          if (w.part && w.part !== part.name) continue
+          if (add[w.prop] === undefined) continue
+          add[w.prop] += waveAt(w, t, jitter)
+        }
+        const sc = (part.scale || 1) * poseScale
+        // Растяжение. По описанию формата: `stretch` — это {скорость},{вдоль},
+        // {поперёк}, и тянет часть ДВИЖЕНИЕ шара, а не натяжение связки, как я
+        // сперва решил. Ноль скорости — растяжения нет; на указанной скорости
+        // растяжение полное. Так шары «обтекают» на лету.
+        const vx = p?.vx || 0, vy = p?.vy || 0
+        const speed = Math.hypot(vx, vy)
+        const ref = part.speedRef || 0
+        const k = ref > 0 ? clamp(speed / ref, 0, 1) : 0
+        const along = 1 + ((part.stretchAlong ?? 1) - 1) * k
+        const across = 1 + ((part.stretchAcross ?? 1) - 1) * k
+        // Тянем вдоль движения, поэтому часть ещё и разворачивается по нему.
+        const dir = k > 0 && speed > 1e-6 ? Math.atan2(vy, vx) : null
+
+        // Пропорция картинки. Без неё часть рисуется квадратом: у тела блока
+        // картинка 200×50, и квадрат из неё даёт круг вместо бруска. Ширина
+        // считается от радиуса, высота — из пропорции, поэтому масштаб
+        // по-прежнему один и часть не разъезжается со своим шаром.
+        const base = r * 2 * sc
+        const w0 = base * (1 + add.sx) * (dir === null ? 1 : along)
+        const h0 = base / (part.aspect || 1) * (1 + add.sy) * (dir === null ? 1 : across)
+
+        // Болтанка. По описанию формата `xrange`/`yrange` — это отрезок, в
+        // котором часть ездит, когда шар движется или обо что-то бьётся, и по
+        // умолчанию её НЕТ вовсе. Это отдельное от волн движение: волна качает
+        // по расписанию, болтанка отстаёт от рывка. Отсюда и знак — часть
+        // отстаёт, значит уезжает против движения.
+        const lag = ref > 0 ? clamp(speed / ref, 0, 1) : 0
+        const jx = ref > 0 ? clamp(-vx / (speed || 1) * lag, -1, 1) : 0
+        const jy = ref > 0 ? clamp(-vy / (speed || 1) * lag, -1, 1) : 0
+        const swing = (lo, hi, unit) => (unit < 0 ? lo : hi) * Math.abs(unit)
+
+        let dx = ((part.dx || 0) + add.dx + swing(part.dxMin || 0, part.dxMax || 0, jx)) * r
+        let dy = ((part.dy || 0) + add.dy + swing(part.dyMin || 0, part.dyMax || 0, jy)) * r
+        // Часть, которая крутится с телом, поворачивается вокруг середины шара.
+        if (part.rotate && spin) {
+          const c = Math.cos(spin), s2 = Math.sin(spin)
+          ;[dx, dy] = [dx * c - dy * s2, dx * s2 + dy * c]
+        }
+        const turn = dir !== null ? dir * 180 / Math.PI : (part.rotate ? spin * 180 / Math.PI : 0)
+        drawnParts.push(part)
+        out.push({
+          k: 'image', layer: (layer ?? LAYERS.body) + (part.layer || 0),
+          src: part.src,
+          x: x + dx - w0 / 2, y: y + dy - h0 / 2, w: w0, h: h0,
+          rot: turn,
+          fit: 'contain',
+          opacity: (ghost && !ok ? 0.65 : 1) * alpha,
+        })
+        // Зрачок. По описанию формата `pupilinset` — расстояние от КРАЯ глаза до
+        // зрачка, а не размер зрачка: слишком малое — зрачок вылезает наружу,
+        // большое — он замирает в середине. Собственный размер зрачка задаётся
+        // отдельно, иначе большой отступ делал бы зрачок огромным.
+        if (part.pupil) {
+          const half = Math.min(w0, h0) / 2
+          const reach = Math.max(0, half - (part.pupilInset || 0) * r)
+          const pw = (part.pupilSize || 0.3) * r * 2
+          out.push({
+            k: 'image', layer: (layer ?? LAYERS.body) + (part.layer || 0) + 1,
+            src: part.pupil,
+            x: x + dx + look.x * reach - pw / 2,
+            y: y + dy + look.y * reach - pw / 2,
+            w: pw, h: pw, fit: 'contain',
+            opacity: (ghost && !ok ? 0.65 : 1) * alpha,
+          })
+        }
+      }
+    }
+
+
+      // Ни одна часть не показалась — кружок остаётся: пустой шар хуже лишнего.
+      if (drawnParts.length) out.splice(out.indexOf(bodyShape), 1)
+
     if (rt?.asleep) {
       // спит: закрытые глаза и zZ
       for (const s of [-1, 1]) {
@@ -477,6 +831,7 @@ export default defineEntity({
       { key: 'mass', label: 'Weight when free', type: 'range', min: -4, max: 6, step: 0.1, global: true },
       { key: 'builtMass', label: 'Weight in a structure (negative floats)', type: 'range', min: -8, max: 6, step: 0.1, global: true },
       { key: 'sleepMass', label: 'Weight when asleep', type: 'range', min: -8, max: 20, step: 0.1, global: true },
+      { key: 'suckable', label: 'A pipe can suck it in', type: 'bool', global: true },
       { key: 'anchorable', label: 'Can be linked to', type: 'bool', global: true },
       { key: 'static', label: 'Fixed in place (an anchor)', type: 'bool', global: true },
       { key: 'asleep', label: 'Asleep', type: 'bool' },
@@ -504,6 +859,70 @@ export default defineEntity({
       { key: 'sleepR', label: 'Radius when asleep', type: 'range', min: 6, max: 60, step: 1 },
       { key: 'opacity', label: 'Opacity', type: 'range', min: 0.15, max: 1, step: 0.05 },
       { key: 'color', label: 'Color', type: 'color' },
+      { key: 'linkColor', label: 'Link color', type: 'color' },
+      { key: 'linkSrc', label: 'Link picture', type: 'media' },
+      { key: 'linkWidth', label: 'Link thickness, in ball widths', type: 'range', min: 0.05, max: 3, step: 0.05 },
+      {
+        key: 'parts', type: 'list', grow: true, label: 'Parts',
+        note: 'Pictures laid over the ball. Offsets are in radii, so they follow it when it '
+          + 'changes size. Leave the poses empty to show a part always.',
+        fields: [
+          { key: 'name', type: 'text', label: 'name' },
+          { key: 'src', type: 'media', label: 'picture' },
+          { key: 'poses', type: 'set', label: 'shown when', options: POSES },
+          { key: 'dx', label: 'dx', min: -4, max: 4, step: 0.05 },
+          { key: 'dy', label: 'dy', min: -4, max: 4, step: 0.05 },
+          { key: 'scale', label: '×', min: 0.05, max: 4, step: 0.05, def: 1 },
+          { key: 'layer', label: 'layer', min: -5, max: 5, step: 1 },
+          { key: 'rotate', type: 'bool', label: 'turns' },
+          { key: 'pick', label: 'one of group', min: 0, max: 32, step: 1 },
+          { key: 'pupil', type: 'media', label: 'pupil' },
+          { key: 'pupilInset', label: 'pupil inset', min: 0, max: 4, step: 0.05 },
+          { key: 'pupilSize', label: 'pupil size', min: 0.02, max: 2, step: 0.02, def: 0.3 },
+          { key: 'speedRef', label: 'full effect at', min: 0, max: 4000, step: 10 },
+          { key: 'stretchAlong', label: 'stretch along', min: 0.1, max: 4, step: 0.05, def: 1 },
+          { key: 'stretchAcross', label: 'stretch across', min: 0.1, max: 4, step: 0.05, def: 1 },
+          { key: 'dxMin', label: 'sways x from', min: -4, max: 4, step: 0.05 },
+          { key: 'dxMax', label: 'to', min: -4, max: 4, step: 0.05 },
+          { key: 'dyMin', label: 'sways y from', min: -4, max: 4, step: 0.05 },
+          { key: 'dyMax', label: 'to', min: -4, max: 4, step: 0.05 },
+        ],
+      },
+      {
+        key: 'sounds', type: 'list', grow: true, label: 'Sounds',
+        note: 'One row per moment worth hearing. A moment with no row stays silent.',
+        fields: [
+          { key: 'event', type: 'pick', label: 'on', empty: '—', options: EVENTS_OF_BALL },
+          { key: 'src', type: 'media', kind: 'sound', label: 'sound' },
+          { key: 'volume', label: 'loudness', min: 0, max: 1, step: 0.05, def: 1 },
+        ],
+      },
+      {
+        key: 'sizes', type: 'list', grow: true, label: 'Size by pose',
+        note: 'The whole ball grows or shrinks in the given pose. Every part scales together, '
+          + 'so a swollen body keeps its eyes.',
+        fields: [
+          { key: 'pose', type: 'pick', label: 'in pose', empty: '—', options: POSES },
+          { key: 'scale', label: '×', min: 0.05, max: 4, step: 0.05, def: 1 },
+        ],
+      },
+      {
+        key: 'waves', type: 'list', grow: true, label: 'Part animation',
+        note: 'A sine per row: which part it shakes, in which pose, what it changes and how hard. '
+          + 'Rows sharing a group get the same random offset, so a walk stays in step.',
+        fields: [
+          { key: 'part', type: 'pick', label: 'part', empty: 'all', options: (d) => (d.parts || []).map((p) => p.name).filter(Boolean) },
+          { key: 'pose', type: 'pick', label: 'in pose', empty: 'always', options: POSES },
+          { key: 'prop', type: 'pick', label: 'changes', empty: '—', options: WAVED },
+          { key: 'freq', label: 'per sec', min: 0, max: 20, step: 0.1 },
+          { key: 'amp', label: 'by', min: -4, max: 4, step: 0.01 },
+          { key: 'shift', label: 'phase', min: 0, max: 1, step: 0.05 },
+          { key: 'group', label: 'group', min: 0, max: 32, step: 1 },
+          { key: 'vFreq', label: '±freq', min: 0, max: 2, step: 0.05 },
+          { key: 'vAmp', label: '±by', min: 0, max: 2, step: 0.05 },
+          { key: 'vShift', label: '±phase', min: 0, max: 1, step: 0.05 },
+        ],
+      },
     ],
   },
 })
@@ -740,7 +1159,12 @@ function walk(rt, ctx, dt, data) {
 
   if (w.t >= 1) {
     const node = ahead
-    if (node.suction > 0) { ctx.emit(EVENTS.progress, { delta: 1 }); ctx.despawnSelf(); return }
+    // Устье. Уходит в него только тот, кого труба берёт: у трети видов в
+    // наборе засасывание выключено, и такой шар доходит до края и остаётся.
+    if (node.suction > 0) {
+      if (data.suckable === false) { rt.state = 'free'; p.pinned = false; return }
+      ctx.emit(EVENTS.progress, { delta: 1 }); ctx.despawnSelf(); return
+    }
     const next = nextLink(ctx, node, w.link)
     if (!next) { rt.state = 'free'; p.pinned = false; return }
     w.link = next
