@@ -44,6 +44,15 @@ function travel(v, a, k, t) {
   return (v - term) * (1 - Math.exp(-k * t)) / k + term * t
 }
 
+// Скорость в тот же момент — производная пути, а не разность двух положений.
+// Разностью было бы проще, но она врёт на концах жизни и шумит при малом шаге,
+// а нужна она для поворота картинки: дрожащий угол виден сразу.
+function speedAt(v, a, k, t) {
+  if (!k) return v + a * t
+  const term = a / k
+  return (v - term) * Math.exp(-k * t) + term
+}
+
 export default defineEntity({
   type: 'sparks',
   title: 'Particles',
@@ -64,6 +73,13 @@ export default defineEntity({
     scaleMin: 0.5, scaleMax: 1,
     finalScale: -1,      // размер к концу жизни; отрицательный — не меняется
     rotMin: 0, rotMax: 0,
+    // Повернуть картинку по движению. Тогда rotMin/rotMax становятся поправкой
+    // к этому углу, а не самим углом: у капли, летящей вбок, картинка нарисована
+    // остриём вверх, и её надо довернуть.
+    directed: false,
+    // Складывающее наложение: цвета не заменяют фон, а прибавляются к нему.
+    // Так рисуют свечение — искры, огонь, «зззз» у спящих.
+    additive: false,
     spinMin: 0, spinMax: 0,  // оборотов в секунду
     fade: true,          // угасать к концу жизни
     opacity: 1,
@@ -101,7 +117,14 @@ export default defineEntity({
       if (size < 0.5) continue
 
       const spin = lerp(data.spinMin, data.spinMax, rand(i, 7))
-      const rot = lerp(data.rotMin, data.rotMax, rand(i, 8)) + spin * 360 * age
+      let rot = lerp(data.rotMin, data.rotMax, rand(i, 8)) + spin * 360 * age
+      if (data.directed) {
+        const vx = speedAt(Math.cos(dir) * speed, data.ax || 0, drag, age)
+        const vy = speedAt(Math.sin(dir) * speed, data.ay || 0, drag, age)
+        // Стоящая частица направления не имеет, и брать угол от нулей значило
+        // бы разворачивать её в ноль на ровном месте.
+        if (vx || vy) rot += Math.atan2(vy, vx) * 180 / Math.PI
+      }
 
       out.push({
         k: 'image',
@@ -109,6 +132,7 @@ export default defineEntity({
         src: srcs[Math.floor(rand(i, 9) * srcs.length) % srcs.length],
         x: x - size / 2, y: y - size / 2, w: size, h: size,
         rot,
+        blend: data.additive ? 'plus-lighter' : undefined,
         opacity: (data.opacity ?? 1) * (data.fade ? Math.max(0, 1 - k) : 1),
       })
     }
@@ -155,6 +179,8 @@ export default defineEntity({
 
     props: () => [
       { key: 'srcs', label: 'Pictures', type: 'media-list' },
+      { key: 'directed', label: 'Turn along the motion', type: 'bool', global: true },
+      { key: 'additive', label: 'Add to what is behind (glow)', type: 'bool', global: true },
       { key: 'count', label: 'How many at once', type: 'range', min: 0, max: 200, step: 1 },
       { key: 'size', label: 'Picture size, px', type: 'number', min: 1, max: 2000, step: 1 },
       { key: 'lifeMin', label: 'Life, shortest', type: 'range', min: 0.1, max: 30, step: 0.1 },

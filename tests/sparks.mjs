@@ -110,3 +110,43 @@ for (const k of ['count', 'lifeMin', 'dir', 'spread', 'speedMin', 'fade', 'depth
 const b = def.editor.bounds({ ...S, x: 100, y: 100, w: 0, h: 0 })
 check('точечный излучатель всё равно можно поймать', b.w >= 40 && b.h >= 40, `${b.w}x${b.h}`)
 check('и он ловит курсор', def.editor.hit({ ...S, x: 100, y: 100, w: 0, h: 0 }, { x: 100, y: 100 }))
+
+// --- 7. поворот по движению и складывающее наложение --------------------------
+//
+// Оба признака приехали из чужого формата и оба ничего не пересчитывают: один
+// разворачивает картинку туда, куда частица летит, второй меняет способ
+// наложения цвета.
+console.log('\n=== по движению и свечение ===')
+
+// Струя вправо без ускорения: угол движения ровно ноль, значит и поворот ноль.
+const right = { ...jet, dir: 0, spread: 0, rotMin: 0, rotMax: 0, spinMin: 0, spinMax: 0 }
+const plain = at(right, 1).scene().filter((s) => s.k === 'image')
+const turned = at({ ...right, directed: true }, 1).scene().filter((s) => s.k === 'image')
+check('без признака поворот остаётся как задан', plain.every((s) => s.rot === 0))
+check('с признаком картинка смотрит по движению', turned.every((s) => Math.abs(s.rot) < 1e-6),
+  `углы: ${turned.map((s) => s.rot.toFixed(2)).join(', ')}`)
+
+// Та же струя вниз: движение под 90°, туда же и картинка.
+const straightDown = at({ ...right, dir: 90, directed: true }, 1).scene().filter((s) => s.k === 'image')
+check('струя вниз разворачивает картинку на 90°', straightDown.every((s) => Math.abs(s.rot - 90) < 1e-6),
+  `углы: ${straightDown.map((s) => s.rot.toFixed(2)).join(', ')}`)
+
+// Тяготение частиц не касается, но собственное ускорение — да: летящая вбок и
+// падающая частица со временем смотрит всё круче вниз.
+const arc = at({ ...right, ay: 400, directed: true, lifeMin: 2, lifeMax: 2 }, 1)
+  .scene().filter((s) => s.k === 'image').map((s) => s.rot)
+check('под ускорением угол растёт вместе с падением', Math.max(...arc) > Math.min(...arc) + 5,
+  `от ${Math.min(...arc).toFixed(1)}° до ${Math.max(...arc).toFixed(1)}°`)
+
+// Поворот при рождении остаётся поправкой, а не пропадает.
+const tilted = at({ ...right, directed: true, rotMin: 30, rotMax: 30 }, 1)
+  .scene().filter((s) => s.k === 'image')
+check('заданный поворот прибавляется к углу движения', tilted.every((s) => Math.abs(s.rot - 30) < 1e-6))
+
+// Наложение — свойство фигуры, а не отрисовки: сущность обязана его назвать,
+// иначе рисовать нечем.
+check('обычные частицы наложения не просят', plain.every((s) => s.blend === undefined))
+check('складывающие просят сложение', at({ ...right, additive: true }, 1)
+  .scene().filter((s) => s.k === 'image').every((s) => s.blend === 'plus-lighter'))
+
+for (const k of ['directed', 'additive']) check(`${k} есть в инспекторе`, keys.includes(k))

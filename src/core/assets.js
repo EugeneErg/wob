@@ -41,7 +41,63 @@
  * тихо подставить пустую сущность значит спрятать поломку до того момента, как
  * в неё сыграют. Сервер такого не принимает; здесь мы про это говорим.
  */
-export function resolveAssets(entities, assets) {
+/**
+ * Своя глубокая копия вместо structuredClone.
+ *
+ * Не вкусовщина. В редакторе данные уровня живут в реактивном хранилище, то
+ * есть каждый вложенный массив и объект там — Proxy, а Proxy невозможно
+ * клонировать: `structuredClone` кидает DataCloneError и уносит с собой весь
+ * экран. Снаружи это выглядело так, что уровень с ассетами просто не
+ * открывается, без единой подсказки о причине — падало до отрисовки.
+ *
+ * Данные уровня по устройству простые: числа, строки, списки, объекты. Обход
+ * по ним читает свойства, а не внутренние слоты, поэтому реактивная обёртка ему
+ * безразлична — на выходе всегда обычные объекты.
+ */
+function copy(v) {
+  if (Array.isArray(v)) return v.map(copy)
+  if (v && typeof v === 'object') {
+    const out = {}
+    for (const k of Object.keys(v)) out[k] = copy(v[k])
+    return out
+  }
+
+  return v
+}
+
+/**
+ * Ссылка на ассет бывает и внутри данных, а не только у размещения.
+ *
+ * Шар с начинкой называет то, что из него родится, — и называет ассетом, а не
+ * копией: иначе внешность вложенного пришлось бы хранить дважды, а у
+ * `UndeletePill` начинка ещё и вложена в начинку (80 штук, в каждой по 4).
+ *
+ * Разрешается это правилом о форме, а не по имени поля: объект, у которого есть
+ * строковое `asset`, — ссылка, где бы он ни лежал. Так `assets.js` не заводит
+ * список полей, за которыми надо следить, и следующая сущность со ссылкой
+ * внутри заработает, ничего здесь не трогая.
+ */
+function nested(data, assets, depth = 0) {
+  if (depth > 4) return data
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk)
+    if (!v || typeof v !== 'object') return v
+
+    const out = {}
+    for (const k of Object.keys(v)) out[k] = walk(v[k])
+
+    if (typeof out.asset !== 'string' || !out.asset) return out
+
+    const found = resolveAssets([{ id: out.id || 'ref', ...out, data: out.data || {} }], assets, depth + 1)
+    const got = found.entities[0]
+
+    return got ? { ...out, type: got.type, data: got.data } : out
+  }
+
+  return walk(data)
+}
+
+export function resolveAssets(entities, assets, depth = 0) {
   const byId = new Map((assets || []).map((a) => [a.id, a]))
   const out = []
   const missing = []
@@ -64,7 +120,7 @@ export function resolveAssets(entities, assets) {
     out.push({
       ...e,
       type: from.type,
-      data: { ...structuredClone(from.data), ...structuredClone(e.data || {}) },
+      data: nested({ ...copy(from.data), ...copy(e.data || {}) }, assets, depth),
     })
   }
 

@@ -9,6 +9,7 @@ import '../src/entities/index.js'
 import { Physics } from '../src/core/solver.js'
 import { World } from '../src/core/world.js'
 import { getEntity } from '../src/core/registry.js'
+import { poseOf } from '../src/entities/game-ball/index.js'
 import { check, equal, near } from './assert.mjs'
 
 const def = getEntity('game-ball')
@@ -33,7 +34,13 @@ check('провисшая верёвка не распирает', Math.abs(pull
   `остались на ${pull(true, 40, 120).toFixed(1)} (были 40)`)
 
 // Пока верёвка натянута, она неотличима от пружины — разница только в знаке C.
-const rs = pull(true, 220, 2), ss = pull(false, 220, 2)
+//
+// Сравнивать надо на одном тике, а не на двух. За два обе успевают проскочить
+// длину покоя: жёсткость 1600 при податливой проекции подтягивает концы почти
+// мгновенно, дальше верёвка провисает и перестаёт и держать, и гасить, а
+// пружина продолжает и то и другое. Расходятся они правильно — но это уже
+// разница провисшей верёвки и пружины, то есть не то, что здесь написано.
+const rs = pull(true, 220, 1), ss = pull(false, 220, 1)
 check('растянутая верёвка тянет ровно как пружина', Math.abs(rs - ss) < 1e-9 && rs < 219,
   `верёвка ${rs.toFixed(2)}, пружина ${ss.toFixed(2)} (были 220, покой 100)`)
 
@@ -43,6 +50,35 @@ const ropeLate = pull(true, 220, 120), springLate = pull(false, 220, 120)
 check('провиснув, верёвка отпускает концы, а пружина возвращает к покою',
   ropeLate < 90 && Math.abs(springLate - 100) < 5,
   `верёвка ${ropeLate.toFixed(1)}, пружина ${springLate.toFixed(1)} (покой 100)`)
+
+// --- 1а. гашение — доля критического, а не доля скорости за шаг --------------
+//
+// Разница видна на перелёте. Растянутую связь отпускают и смотрят, насколько
+// сильно она проскакивает длину покоя в обратную сторону: без гашения перелёт
+// большой, у критического его почти нет, за критическим — нет вовсе.
+//
+// Число само по себе ничего не значит без этой шкалы. Прежнее «доля скорости за
+// подшаг» ничего не говорило о том, что увидишь: 0.25 при подшаге 1/120 гасит
+// колебание за тридцать миллисекунд, то есть насмерть, хотя по виду поля —
+// четверть. И смысл менялся вместе с подшагом.
+console.log('\n=== гашение ===')
+
+function overshoot(damping) {
+  const ph = new Physics({ gravity: { x: 0, y: 0 } })
+  const a = ph.addPoint({ x: 0, y: 0, radius: 5, mass: 1, collision: { world: false, points: false } })
+  const b = ph.addPoint({ x: 150, y: 0, radius: 5, mass: 1, collision: { world: false, points: false } })
+  ph.addLink(a, b, { rest: 100, spring: 1600, damping })
+  let min = Infinity
+  for (let i = 0; i < 240; i++) { ph.step(1 / 240); if (i > 2) min = Math.min(min, Math.hypot(b.x - a.x, b.y - a.y)) }
+  return 100 - min
+}
+
+const free = overshoot(0), quarter = overshoot(0.25), crit = overshoot(1), over = overshoot(1.9)
+check('без гашения связь заметно проскакивает покой', free > 20, `перелёт ${free.toFixed(1)} px`)
+check('чем больше доля, тем меньше перелёт', free > quarter && quarter > crit && crit > over,
+  `0 → ${free.toFixed(1)}, 0.25 → ${quarter.toFixed(1)}, 1 → ${crit.toFixed(1)}, 1.9 → ${over.toFixed(1)} px`)
+check('у критического перелёта почти нет', crit < free / 5, `${crit.toFixed(1)} px против ${free.toFixed(1)}`)
+check('за критическим перелёта нет вовсе', over < 0.5, `${over.toFixed(2)} px`)
 
 // --- 2. жёсткость связи -----------------------------------------------------
 // Провисание — прямое следствие жёсткости, и его видно числом.
@@ -195,7 +231,13 @@ console.log('\n=== старое содержимое не поехало ===')
 
 const d = def.defaults()
 equal('жёсткость по умолчанию', d.linkSpring, 1600)
-equal('гашение по умолчанию', d.linkDamping, 0.25)
+// Гашение раньше было долей скорости за подшаг, теперь — долей критического, и
+// число сменилось вместе со смыслом. 0.25 за подшаг при 1/120 — это затухание
+// со скоростью 34.5 в секунду; у обычной связи (жёсткость 1600, массы по 1)
+// собственная частота 40 рад/с, так что то же затухание даёт доля 0.86. Взято
+// 0.9 — и потому, что это в пределах точности то же самое, и потому, что ровно
+// столько стоит у большинства шаров в чужом наборе.
+equal('гашение по умолчанию', d.linkDamping, 0.9)
 equal('предел разрыва по умолчанию', d.linkBreak, 26000)
 equal('связь по умолчанию — пружина', d.linkRope, false)
 equal('и без заданной длины покоя', d.linkRest, 0)
@@ -235,3 +277,131 @@ check('созданный в редакторе шар получает ровн
   made.join() === want.join(),
   made.join() === want.join() ? `${want.length} полей` : `лишние/недостающие: ${
     want.filter((k) => !made.includes(k)).concat(made.filter((k) => !want.includes(k))).join(', ')}`)
+
+// --- липкость ------------------------------------------------------------------
+//
+// Шар держится за то, чего коснулся, и мера у этого одна с тяготением: липкость
+// ниже него — сползает, выше — висит. Это не шершавость: та сопротивляется
+// движению ВДОЛЬ поверхности и силы к ней не создаёт вовсе, поэтому прилипшего
+// к потолку не удержала бы ни при какой величине.
+console.log('\n=== липкость ===')
+
+const ceiling = {
+  id: 'c', type: 'terrain',
+  data: { points: [[0, 0], [1600, 0], [1600, 200], [0, 200]], smoothness: 0.35, fill: '#2a3326', edge: '#66804f' },
+}
+
+// Шар вплотную под потолком: радиус по умолчанию, значит середина на 200 + r.
+const hangUnder = (extra, ticks = 180) => {
+  const d = def.defaults()
+  const b = { id: 'b', type: 'game-ball', data: { ...d, x: 800, y: 200 + d.r, ...extra } }
+  const w = new World({ width: 1600, height: 900, gravity: { x: 0, y: 1800 }, entities: [ceiling, b] })
+  for (let i = 0; i < ticks; i++) w.step(1 / 60)
+  // Не долетевший до низа шар мир убирает как потерянного, и это тоже ответ:
+  // раз его нет — он упал.
+  const inst = w.instances.find((i) => i.type === 'game-ball')
+  return inst ? { y: inst.rt.p.y, pose: poseOf(inst.rt, b.data) } : { y: Infinity, pose: 'потерян' }
+}
+
+const noGlue = hangUnder({})
+const tooWeak = hangUnder({ sticky: 900 })
+const onCeiling = hangUnder({ sticky: 1800 })
+
+check('без липкости шар падает с потолка', noGlue.y > 1000, `y = ${noGlue.y.toFixed(0)}`)
+check('липкость слабее тяготения не держит', tooWeak.y > 1000, `y = ${tooWeak.y.toFixed(0)}`)
+check('липкость вровень с тяготением держит', Math.abs(onCeiling.y - (def.defaults().r + 200)) < 1,
+  `y = ${onCeiling.y.toFixed(1)}, потолок на 200`)
+equal('и поза у прилипшего — «прилип»', onCeiling.pose, 'stuck')
+
+// Три случая исходника: липнет всегда, только в конструкции, только вне её.
+// Шар под потолком ни к чему не прицеплен, поэтому «только в конструкции» его
+// держать не должно, а «только вне» — должно.
+check('«только в конструкции» свободного не держит', hangUnder({ sticky: 1800, stickyWhen: 'built' }).y > 1000)
+check('«только вне конструкции» свободного держит', Math.abs(hangUnder({ sticky: 1800, stickyWhen: 'free' }).y - (def.defaults().r + 200)) < 1)
+
+
+// --- крепость и щадящая поверхность ---------------------------------------------
+//
+// Смертельная поверхность губит всё, что коснулось. Щадящая — всё, кроме
+// помеченного крепким. Разница не косметическая: в чужом наборе череп помечен
+// неуязвимым и обязан пройти там, где перемалывает обычных, и без этого
+// различия такой уровень становится непроходимым — тихо, потому что сама
+// поверхность работает.
+console.log('\n=== крепость ===')
+
+const floorOf = (extra) => ({
+  id: 'f', type: 'terrain',
+  data: { ...getEntity('terrain').defaults(), points: [[0, 800], [1600, 800], [1600, 900], [0, 900]], ...extra },
+})
+
+const survives = (floor, ball) => {
+  const w = new World({
+    width: 1600, height: 900, gravity: { x: 0, y: 1800 },
+    entities: [floor, { id: 'b', type: 'game-ball', data: { ...def.defaults(), x: 800, y: 100, ...ball } }],
+  })
+  for (let i = 0; i < 180; i++) w.step(1 / 60)
+  return w.instances.some((i) => i.id === 'b')
+}
+
+check('на обычном полу выживают все', survives(floorOf({}), {}))
+check('смертельный губит обычного', !survives(floorOf({ deadly: true }), {}))
+check('и крепкого тоже — он смертелен без оговорок',
+  !survives(floorOf({ deadly: true }), { tough: true }))
+check('щадящий губит обычного', !survives(floorOf({ deadly: true, sparesTough: true }), {}))
+check('а крепкого пропускает', survives(floorOf({ deadly: true, sparesTough: true }), { tough: true }))
+
+check('tough есть в инспекторе', def.editor.props().some((f) => f.key === 'tough'))
+check('sparesTough есть в инспекторе рельефа',
+  getEntity('terrain').editor.props().some((f) => f.key === 'sparesTough'))
+
+// --- сцепка с прилипшим -----------------------------------------------------------
+//
+// Прилипший к стене шар может служить опорой, а может и не служить, и это
+// разные вопросы. В чужом наборе разведено ровно так: липкий якорь держится за
+// стену затем, чтобы к нему цеплялись, а липкая бомба и колючка — нет.
+console.log('\n=== сцепка с прилипшим ===')
+
+const stuckTo = (extra) => {
+  const w = new World({
+    width: 1600, height: 900, gravity: { x: 0, y: 1800 },
+    entities: [ceiling, {
+      id: 's', type: 'game-ball',
+      data: { ...def.defaults(), x: 800, y: 200 + def.defaults().r, sticky: 1800, ...extra },
+    }],
+  })
+  for (let i = 0; i < 120; i++) w.step(1 / 60)
+  const inst = w.instances.find((i) => i.id === 's')
+  return { stuck: inst?.rt.stuck, attachable: inst?.rt.p.attachable }
+}
+
+const openStuck = stuckTo({ static: true })
+check('липкий якорь прилип', openStuck.stuck)
+check('и к нему можно цепляться', openStuck.attachable)
+
+const closedStuck = stuckTo({ static: true, anchorableStuck: false })
+check('запретивший — тоже прилип', closedStuck.stuck)
+check('но опорой не служит', !closedStuck.attachable)
+
+check('anchorableStuck есть в инспекторе',
+  def.editor.props().some((f) => f.key === 'anchorableStuck'))
+
+// Липкой бывает не только сущность, но и поверхность: тогда держит она, а не
+// коснувшийся. В чужом наборе это отдельный тег геометрии, и величины у него
+// нет — только сам признак.
+const ceilingSticky = {
+  id: 'c2', type: 'terrain',
+  data: { ...getEntity('terrain').defaults(), points: [[0, 0], [1600, 0], [1600, 200], [0, 200]], sticky: 1800 },
+}
+const underSticky = (() => {
+  const d = def.defaults()
+  const w = new World({
+    width: 1600, height: 900, gravity: { x: 0, y: 1800 },
+    entities: [ceilingSticky, { id: 'b', type: 'game-ball', data: { ...d, x: 800, y: 200 + d.r } }],
+  })
+  for (let i = 0; i < 180; i++) w.step(1 / 60)
+  return w.instances.find((i) => i.id === 'b')?.rt.p.y ?? Infinity
+})()
+check('липкий потолок держит нелипкий шар', Math.abs(underSticky - (def.defaults().r + 200)) < 1,
+  `y = ${underSticky.toFixed(1)}`)
+check('sticky есть в инспекторе рельефа',
+  getEntity('terrain').editor.props().some((f) => f.key === 'sticky'))

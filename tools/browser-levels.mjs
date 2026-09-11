@@ -117,7 +117,7 @@ await wait(3500)
 await shot('6-игра')
 
 // Картинки шаров: они приходят из ассета, а не из уровня, и это единственное
-// место, где видно, доехал ли вид шара до экрана целиком.
+// место, где видно, доехал ли ассет шара до экрана целиком.
 say('картинок шаров: ' + await page.evaluate(() =>
   [...document.querySelectorAll('image')].filter((i) => (i.getAttribute('href') || '').includes('/api/media/')).length))
 

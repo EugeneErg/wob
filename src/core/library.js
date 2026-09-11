@@ -594,6 +594,35 @@ export function markDone(levelId) {
   localStorage.setItem(PROGRESS, JSON.stringify(p))
 }
 
+const MARKS = 'wob.marks'
+
+/** Отличия, взятые игроком: имя уровня → true. */
+export const marks = () => { try { return JSON.parse(localStorage.getItem(MARKS) || '{}') } catch { return {} } }
+
+/**
+ * Взял ли игрок отличие этой попыткой.
+ *
+ * Считать заново нечего: время и ходы снимаются с каждой попытки наравне с
+ * тиками, а собранное — это и есть цель. Здесь сравнение с порогом, и только.
+ *
+ * Меньше или равно у времени и ходов, больше или равно у шаров: первые два —
+ * это «уложись», третье — «собери сверх нужного».
+ */
+export function earned(extra, run) {
+  if (!extra || !run) return false
+  if (extra.by === 'time') return run.ticks / 60 <= extra.value
+  if (extra.by === 'moves') return run.moves <= extra.value
+  if (extra.by === 'balls') return run.collected >= extra.value
+
+  return false
+}
+
+export function markEarned(levelId) {
+  const m = marks()
+  m[levelId] = true
+  localStorage.setItem(MARKS, JSON.stringify(m))
+}
+
 // Уровень открыт, если он входной (в него не ведёт ни одна тропа)
 // или пройден хотя бы один из ведущих к нему.
 // Точка открыта, если в неё не ведёт ничего (значит она вход) или пройдена

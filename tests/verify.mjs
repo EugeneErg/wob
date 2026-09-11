@@ -6,9 +6,11 @@
 
 import '../src/entities/index.js'
 import { Run, PLAY } from '../src/core/run.js'
+import { DOWN, MOVE, UP } from '../src/core/input.js'
 import { level } from './level.mjs'
-import { check } from './assert.mjs'
+import { check, equal } from './assert.mjs'
 import { verify } from '../tools/verifier.mjs'
+import { currentVersion } from '../tools/engines.mjs'
 
 const lvl = level('lvl-tower')
 
@@ -39,7 +41,12 @@ const snap = play()
 console.log(`сыграли: тиков ${snap.ticks}, дошли до цели: ${snap.finished}`)
 
 const asRun = (over = {}) => ({
-  level: lvl, seed: snap.seed, input: snap.input, ticks: snap.ticks, rulesVersion: 1, ...over,
+  // Версия берётся из кода, а не пишется числом. Зашитая единица держалась,
+  // пока версия была одна: подняли до двойки — и всякая запись здесь стала
+  // «незнакомой версией правил», а проверки про причину отказа начали ловить не
+  // ту причину. Незнакомую версию проверяет отдельный случай ниже, и он для
+  // этого называет её явно.
+  level: lvl, seed: snap.seed, input: snap.input, ticks: snap.ticks, rulesVersion: currentVersion, ...over,
 })
 
 // --- брошенную попытку проверить нельзя, и она об этом говорит ---
@@ -89,3 +96,54 @@ check('и сказано, какие версии есть', Array.isArray(unkno
 // перестанет успевать за настоящими.
 check('абсурдная длина отсекается без счёта', (await verify(asRun({ ticks: 99_999_999 }))).ok === false)
 check('нулевая длина тоже', (await verify(asRun({ ticks: 0 }))).ok === false)
+
+// --- ходы --------------------------------------------------------------------------
+//
+// Ход — это ИЗМЕНЕНИЕ КОНСТРУКЦИИ, а не действие игрока: прицепил или отцепил —
+// ход; поднял и положил обратно, бросил, уронил мимо — нет. Так считает и чужая
+// игра, и на этом держатся её уловки: шар бросают, чтобы растолкать спящих, и
+// это бесплатно.
+//
+// Считается в прогоне, а не во вью, потому что это часть результата наравне со
+// временем: перепроверка пересчитает запись и получит то же число, а слову
+// игрока верить не придётся.
+console.log('\n=== ходы ===')
+
+const moved = new Run(lvl, { mode: PLAY })
+const grab = (from, to) => {
+  moved.queue(DOWN, from)
+  for (let i = 0; i < 12; i++) { moved.queue(MOVE, to); moved.frame(1 / 60) }
+  moved.queue(UP, to)
+  moved.frame(1 / 60)
+}
+
+equal('до хода ходов нет', moved.moves, 0)
+
+const loose = moved.world.instances.find((i) => i.type === 'game-ball' && i.rt.state === 'free')
+const from = { x: loose.rt.p.x, y: loose.rt.p.y }
+grab(from, { x: from.x + 6, y: from.y + 6 })
+equal('поднял и положил рядом — хода нет', moved.moves, 0)
+
+check('ходы попадают в запись попытки', 'moves' in moved.snapshot(),
+  Object.keys(moved.snapshot()).join(', '))
+
+// --- отличие сверх прохождения ------------------------------------------------------
+//
+// Считать нечего: время и ходы снимаются с каждой попытки наравне с тиками, а
+// собранное — это и есть цель. Отличие — только сравнение с порогом.
+//
+// Меньше или равно у времени и ходов, больше или равно у шаров: первые два это
+// «уложись», третье — «собери сверх нужного».
+console.log('\n=== отличие ===')
+
+const { earned } = await import('../src/core/library.js')
+const run = { ticks: 900, moves: 12, collected: 20 }
+
+check('успел по времени', earned({ by: 'time', value: 16 }, run))
+check('не успел', !earned({ by: 'time', value: 14 }, run))
+check('уложился в ходы', earned({ by: 'moves', value: 12 }, run))
+check('не уложился', !earned({ by: 'moves', value: 11 }, run))
+check('собрал сверх нужного', earned({ by: 'balls', value: 20 }, run))
+check('не добрал', !earned({ by: 'balls', value: 21 }, run))
+check('без отличия ничего не выдаётся', !earned(null, run))
+check('незнакомая мера ничего не выдаёт', !earned({ by: 'вкус', value: 1 }, run))

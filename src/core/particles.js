@@ -33,9 +33,9 @@ export const F_FLUID = 1 << 4
 // частицу у борта за разреженную. Записать уже посчитанное дешевле, чем
 // проходить границу второй раз.
 const F32 = ['x', 'y', 'sx', 'sy', 'vx', 'vy', 'w', 'mass', 'radius',
-  'gscale', 'rest', 'smooth', 'ax', 'ay', 'spin', 'angle',
+  'gscale', 'rest', 'smooth', 'stick', 'hx', 'hy', 'ax', 'ay', 'spin', 'angle',
   'dx', 'dy', 'lamN', 'bs', 'bnx', 'bny', 'brg', 'reach']
-const I32 = ['flags', 'group', 'rigid', 'nc']
+const I32 = ['flags', 'group', 'rigid', 'nc', 'key']
 
 const MIN_MASS = 0.05
 
@@ -94,7 +94,8 @@ export class ParticleStore {
     this.x[i] = 0; this.y[i] = 0; this.sx[i] = 0; this.sy[i] = 0
     this.vx[i] = 0; this.vy[i] = 0
     this.w[i] = 1; this.mass[i] = 1; this.radius[i] = 8
-    this.gscale[i] = 1; this.rest[i] = 0.2; this.smooth[i] = 0.5
+    this.gscale[i] = 1; this.rest[i] = 0.2; this.smooth[i] = 0.5; this.stick[i] = 0
+    this.hx[i] = 0; this.hy[i] = 0
     this.ax[i] = 0; this.ay[i] = 0; this.spin[i] = 0; this.angle[i] = 0
     this.dx[i] = 0; this.dy[i] = 0; this.lamN[i] = 0
     this.bs[i] = 1e9; this.bnx[i] = 0; this.bny[i] = -1; this.brg[i] = 0.5
@@ -211,7 +212,8 @@ const acc = (name, field) => Object.defineProperty(Point.prototype, name, {
 })
 acc('x', 'x'); acc('y', 'y'); acc('sx', 'sx'); acc('sy', 'sy')
 acc('vx', 'vx'); acc('vy', 'vy'); acc('radius', 'radius')
-acc('restitution', 'rest'); acc('smoothness', 'smooth')
+acc('restitution', 'rest'); acc('smoothness', 'smooth'); acc('sticky', 'stick')
+acc('halfW', 'hx'); acc('halfH', 'hy'); acc('key', 'key')
 acc('spin', 'spin'); acc('angle', 'angle')
 acc('gravityScale', 'gscale')
 // Ближайшая поверхность: расстояние со знаком и нормаль наружу. Контакт всё

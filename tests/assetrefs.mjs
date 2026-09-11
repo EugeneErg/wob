@@ -115,3 +115,30 @@ const lvl = resolveLevel({
 }, shelf)
 equal('прочее у уровня не тронуто', `${lvl.level.name}/${lvl.level.goal}`, 'A level/3')
 equal('сущности развернулись', lvl.level.entities[0].data.color, '#e2704a')
+
+// --- реактивные данные разворачиваются так же, как обычные --------------------
+//
+// В редакторе уровень живёт в реактивном хранилище, то есть каждый вложенный
+// массив и объект там — Proxy. Клонировать Proxy нельзя: `structuredClone`
+// кидает DataCloneError, и уносит с собой весь экран — снаружи это выглядит как
+// «уровень с ассетами не открывается», без единой подсказки о причине.
+//
+// Здесь Proxy подделан вручную: реактивности Vue в проверках нет, а нужна не
+// она, а ровно то её свойство, о которое всё разбилось.
+console.log('\n=== реактивные данные ===')
+
+const deep = (o) => {
+  if (!o || typeof o !== 'object') return o
+  const out = Array.isArray(o) ? o.map(deep) : Object.fromEntries(Object.entries(o).map(([k, v]) => [k, deep(v)]))
+  return new Proxy(out, {})
+}
+
+const liveAsset = { id: 'a-1', entities: [deep({ id: 'e', type: 'game-ball', data: { r: 13, links: ['b2'] } })] }
+const livePlace = deep({ id: 'b1', type: 'game-ball', asset: 'a-1', data: { x: 10, links: ['b2'] } })
+
+const live = resolveAssets([livePlace], [liveAsset])
+equal('реактивное размещение разворачивается', live.missing.length, 0)
+equal('и берёт значение из ассета', live.entities[0].data.r, 13)
+equal('и своё поверх него', live.entities[0].data.x, 10)
+check('а на выходе — обычные данные, без обёрток',
+  JSON.stringify(live.entities[0].data.links) === '["b2"]')

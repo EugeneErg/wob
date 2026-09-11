@@ -35,6 +35,15 @@ export function makeWell(o = {}) {
     y: o.y || 0,
     pull: o.pull ?? 1800,
     radius: Math.max(1, o.radius ?? 80),
+    // Полудлина сердцевины и её наклон. Ноль — источник круглый, как и был.
+    //
+    // Сердцевина — отрезок, а само тело это всё, что не дальше `radius` от
+    // него: при нулевой длине ровно круг, при ненулевой — овал, вытянутый
+    // вдоль отрезка. Тяга считается к ближайшей точке отрезка, поэтому у
+    // длинного источника равные уровни не окружности, а вытянутые овалы —
+    // это тяга к балке, к стене, к оси, а не к точке.
+    len: Math.max(0, o.len ?? 0),
+    tilt: o.tilt || 0,
     falloff: o.falloff ?? 2,
     range: Math.max(0, o.range ?? 0),
     enabled: o.enabled !== false,
@@ -66,7 +75,18 @@ function wellMagnitude(w, r) {
 // Вклад одного источника в ускорение в точке — прибавляется к out
 function addWellAccel(w, x, y, out) {
   if (!w.enabled || !w.pull) return out
-  const dx = w.x - x, dy = w.y - y
+  let cx = w.x, cy = w.y
+
+  // Ближайшая точка сердцевины. У круглого источника это его середина, и
+  // тогда ни одного лишнего действия не делается.
+  if (w.len) {
+    const ca = Math.cos(w.tilt), sa = Math.sin(w.tilt)
+    const t = clamp((x - w.x) * ca + (y - w.y) * sa, -w.len, w.len)
+    cx = w.x + t * ca
+    cy = w.y + t * sa
+  }
+
+  const dx = cx - x, dy = cy - y
   const r = Math.hypot(dx, dy)
   if (r < 1e-6) return out            // ровно в центре тяги нет ни в какую сторону
   const a = wellMagnitude(w, r)

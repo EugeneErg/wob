@@ -41,6 +41,8 @@ const wellFrom = (data, x, y, enabled = true) => makeWell({
   radius: data.radius,
   falloff: data.falloff,
   range: data.range,
+  len: data.len,
+  tilt: (data.tilt || 0) * Math.PI / 180,
   enabled,
 })
 
@@ -118,7 +120,14 @@ export default defineEntity({
   defaults: () => ({
     x: 0, y: 0,
     pull: 1800,      // ускорение на поверхности, px/с²; минус — отталкивание
-    radius: 90,      // радиус тела
+    radius: 90,      // радиус тела (поперёк сердцевины)
+    // Полудлина сердцевины и её наклон в градусах. Ноль — источник круглый.
+    //
+    // Сердцевина это отрезок, а тело — всё, что не дальше `radius` от него:
+    // при нулевой длине круг, при ненулевой овал, вытянутый вдоль отрезка.
+    // Тяга идёт к ближайшей точке отрезка, поэтому длинный источник тянет к
+    // линии, а не к точке — к балке, к стене, к оси.
+    len: 0, tilt: 0,
     falloff: 2,      // 2 — обратные квадраты; 1 — плоский мир; 0 — ровное поле
     range: 0,        // дальность действия, 0 — без предела
     solid: true,     // тело твёрдое: на него можно встать
@@ -284,6 +293,8 @@ export default defineEntity({
 
     props: () => [
       { key: 'pull', label: 'Pull at the surface', type: 'range', min: -4000, max: 4000, step: 50 },
+      { key: 'len', label: 'Core half-length (0 = round)', type: 'number', min: 0, max: 4000, step: 1, global: true },
+      { key: 'tilt', label: 'Core tilt, °', type: 'range', min: -90, max: 90, step: 1, global: true },
       { key: 'radius', label: 'Body radius', type: 'range', min: 8, max: 400, step: 2 },
       { key: 'falloff', label: 'Falloff (2 = inverse square)', type: 'range', min: 0, max: 3, step: 0.25 },
       { key: 'range', label: 'Range (0 = unlimited)', type: 'range', min: 0, max: 2400, step: 20 },

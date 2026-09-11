@@ -202,7 +202,7 @@ import { session } from '../core/session.js'
 import { RULES_VERSION } from '../core/releases.js'
 import WorldCanvas from '../components/WorldCanvas.vue'
 import Timeline from '../components/Timeline.vue'
-import { markDone, shelfAll as shelfAssets } from '../core/library.js'
+import { earned, markEarned, markDone, shelfAll as shelfAssets } from '../core/library.js'
 import { saveRun, bestRun, formatTime, KIND } from '../core/replays.js'
 import { seedFor, checkRecord } from '../core/releases.js'
 import { contentFor } from '../core/content.js'
@@ -382,6 +382,14 @@ async function finishNow() {
   // achievements do not count: what is open is exactly what this attempt has
   // opened, or a chapter could be started from the middle on an old save.
   if (!props.speedrun) markDone(props.level.id)
+
+  // Отличие сверх прохождения. Считать нечего: снимок попытки уже несёт и
+  // тики, и ходы, а собранное — это цель. Здесь только сравнение с порогом.
+  const snap = canvas.value?.snapshot()
+  if (!props.speedrun && earned(playLevel.value.extra, { ...snap, collected: collected.value })) {
+    markEarned(props.level.id)
+  }
+
   await store()
 }
 

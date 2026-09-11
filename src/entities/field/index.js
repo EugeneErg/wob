@@ -41,6 +41,18 @@ export default defineEntity({
     ax: 0, ay: -900,     // тяга внутри, px/с²
     byMass: false,       // считать это силой, а не ускорением
     damping: 0,          // сопротивление, 1/с: 0 — нет, 20 — как в киселе
+    // Выключено насовсем. Отдельно от сигнала: сигнал — это выключатель,
+    // который кто-то щёлкает по ходу игры, а это «поля тут нет». В исходнике
+    // так помечают поле, оставленное про запас.
+    enabled: true,
+    // Действует только на геометрию, но не на шары.
+    //
+    // Отличать одно от другого не по типу сущности — мир их не знает, — а по
+    // тому, входит ли точка в твёрдое тело. Признак `rigid` у точки для этого
+    // и заведён: у вершины ящика он больше нуля, у шара ноль. Значит поле
+    // спрашивает не «кто ты», а «жёстко ли ты связан», и следующее тело,
+    // собранное так же, попадёт под него само.
+    geomOnly: false,
     signal: '',          // включается сигналом с шины
     invert: false,       // работает, пока сигнала нет
     show: true,
@@ -48,6 +60,7 @@ export default defineEntity({
   }),
 
   update(rt, ctx, dt, data) {
+    if (data.enabled === false) return
     if (data.signal && (!!ctx.signal(data.signal) === !!data.invert)) return
 
     const [cx, cy] = ctx.place(data.x, data.y)
@@ -55,8 +68,11 @@ export default defineEntity({
     const damp = data.damping || 0
     const byMass = !!data.byMass
 
+    const rigidOnly = !!data.geomOnly
+
     for (const p of ctx.points) {
       if (p.pinned || !p.collision.world) continue
+      if (rigidOnly && !p.rigid) continue
       if (p.x < cx - hw || p.x > cx + hw || p.y < cy - hh || p.y > cy + hh) continue
 
       // Направление тяги поворачивается вместе с родителем: поле на вращающейся
@@ -185,6 +201,8 @@ export default defineEntity({
       { key: 'damping', label: 'Drag inside (1/s)', type: 'range', min: 0, max: 20, step: 0.1, global: true },
       { key: 'w', label: 'Width', type: 'number', min: 12, max: 12000, step: 1 },
       { key: 'h', label: 'Height', type: 'number', min: 12, max: 12000, step: 1 },
+      { key: 'enabled', label: 'On', type: 'bool', global: true },
+      { key: 'geomOnly', label: 'Only moves solid bodies, not balls', type: 'bool', global: true },
       { key: 'signal', label: 'Switched by signal', type: 'text' },
       { key: 'invert', label: 'On while the signal is off', type: 'bool' },
       { key: 'show', label: 'Draw it', type: 'bool' },

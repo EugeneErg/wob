@@ -92,6 +92,14 @@ export default defineEntity({
     depth: LAYERS.background + 10,
     src: '',          // ссылка на загруженный файл
     fit: 'none',      // 'none' — растянуть точно по рамке; иначе см. preserveAspectRatio
+    // Размер одной плитки, если картинка замощает рамку, а не растягивается по
+    // ней. Ноль — не замощает; тогда рамка и есть картинка.
+    //
+    // Замощение задано размером плитки, а не их числом, потому что по краю
+    // рамки плитка почти всегда обрезана: в чужом наборе полоса помех — это
+    // одна узкая картинка, повторённая пятьдесят раз, и последняя влезает
+    // наполовину. Числом такое не выразишь, не соврав про ширину.
+    tileW: 0, tileH: 0,
     tint: 1,          // яркость: 1 — как есть, 0 — силуэт
     flipX: false,
     flipY: false,
@@ -140,6 +148,8 @@ export default defineEntity({
       x, y, w, h,
       rot,
       fit: data.fit || 'none',
+      tileW: data.tileW || 0,
+      tileH: data.tileH || 0,
       flipX: !!data.flipX,
       flipY: !!data.flipY,
       opacity: (data.opacity ?? 1) * (a?.alpha ?? 1),
@@ -237,6 +247,8 @@ export default defineEntity({
       { key: 'src', label: 'Picture', type: 'media' },
       { key: 'w', label: 'Width', type: 'number', min: MIN, max: 8000, step: 1 },
       { key: 'h', label: 'Height', type: 'number', min: MIN, max: 8000, step: 1 },
+      { key: 'tileW', label: 'Tile width (0 — stretch instead)', type: 'number', min: 0, max: 4000, step: 1 },
+      { key: 'tileH', label: 'Tile height', type: 'number', min: 0, max: 4000, step: 1 },
       { key: 'rot', label: 'Rotation, °', type: 'range', min: -180, max: 180, step: 1 },
       { key: 'opacity', label: 'Opacity', type: 'range', min: 0, max: 1, step: 0.05 },
       { key: 'tint', label: 'Brightness (0 = silhouette)', type: 'range', min: 0, max: 2, step: 0.05 },

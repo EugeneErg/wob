@@ -32,6 +32,10 @@ function blast(ctx, p, data) {
     const ny = d > 1e-6 ? dy / d : -1
     ctx.addImpulse(q, nx * k, ny * k)
   }
+
+  // Толчок раздан, теперь известие. Есть то, что от взрыва не отлетает, а
+  // разрушается, и знать о взрыве оно должно само.
+  ctx.shockwave(p.x, p.y, r, f)
 }
 
 // Ободом, а не только серединой: шар налетает на шип краем.
@@ -47,7 +51,7 @@ function touches(probe, ctx, p) {
   }
   return false
 }
-const touchesDeadly = (ctx, p) => touches(ctx.deadlyAt, ctx, p)
+const touchesDeadly = (ctx, p, tough) => touches((x, y) => ctx.deadlyAt(x, y, tough), ctx, p)
 const llen = (l) => Math.hypot(l.a.x - l.b.x, l.a.y - l.b.y) || 1e-9
 
 // Набор полей нового шара. Он же — то, что возвращает создание в редакторе:
@@ -88,7 +92,7 @@ const blank = () => ({
     // такой, какой её накидали. Это не мелочь настройки, а то, как постройка
     // выглядит и держится.
     linkRest: 0,
-    linkDamping: 0.25,
+    linkDamping: 0.9,
     linkBreak: 26000,
     linkRope: false,
     // Огонь. burnTime = 0 — шар не горит вовсе. Загорается от любого жара
@@ -123,6 +127,48 @@ const blank = () => ({
     // Можно ли его засасывать. У трети видов в наборе засасывание выключено
     // намеренно; раньше в устье уезжал любой, кто до него дошёл.
     suckable: true,
+    // Полуразмеры внутреннего прямоугольника тела. Ноль и ноль — круг.
+    //
+    // Тело — прямоугольник со скруглением: всё, что не дальше `r` от
+    // прямоугольника halfW×halfH. Значит `r` здесь и скругление, и радиус
+    // круга разом, а видимый размер выходит (halfW + r) × 2 на (halfH + r) × 2.
+    // Одно число вместо двух, и скругление больше половины стороны задать
+    // нельзя в принципе.
+    halfW: 0, halfH: 0,
+    // Крепкий: щадящая поверхность его не берёт. В чужом наборе такие
+    // помечены отдельно — череп проходит там, где перемалывает обычных, — и
+    // без этого уровень с мясорубкой становится непроходимым.
+    tough: false,
+    // Лопается от лопающей поверхности. Отдельно от того, есть ли внутри
+    // содержимое: лопающийся без начинки просто гибнет, а с начинкой выпускает
+    // её — и решает это рождение, а не шар. Так автор может сделать шар,
+    // который шестерни разбирают, но шипы нет, и наоборот.
+    poppable: false,
+    // Слово-ключ: замок с таким же словом открывается от этого шара.
+    key: '',
+    // Можно ли цепляться к нему, пока он прилип. Отдельно от `anchorable`,
+    // потому что это разные вопросы: якорь-липучка держится за стену затем,
+    // чтобы к нему цеплялись, а прилипший колючий шар — нет. В чужом наборе
+    // разведено ровно так: у липких якорей разрешено, у липких бомб и колючек
+    // запрещено.
+    anchorableStuck: true,
+    // Из чего шар сделан: насколько скользкий и насколько отскакивает. Оба
+    // числа были зашиты в spawn, и материал шара из чужого набора терял их
+    // молча — у восьмидесяти двух шаров в четырнадцати уровнях он задан, и
+    // отличать шар из теста от шара из камня было нечем.
+    smoothness: 0.55,
+    bounce: 0.12,
+    // Липкость: с какой силой шар держится за то, чего коснулся, в px/с².
+    // Мерится в тех же единицах, что тяготение уровня, и это не совпадение —
+    // держаться на потолке значит перебить именно его. Ноль — не липнет.
+    //
+    // Это не шершавость: та сопротивляется движению вдоль поверхности и силы к
+    // ней не создаёт вовсе, поэтому прилипшего к потолку не удержит ни при
+    // какой величине.
+    sticky: 0,
+    // Когда липкость работает. В исходнике это три разных признака, а не один:
+    // липнет всегда, липнет только в конструкции, липнет только вне её.
+    stickyWhen: 'always',
   })
 
 // --- события ------------------------------------------------------------------
@@ -237,6 +283,32 @@ export const POSES = [
   'pipe',      // его засасывает
 ]
 
+// Когда липкость работает. В исходнике это три отдельных признака — `sticky`,
+// `stickyattached`, `stickyunattached`, — то есть закрытый список из трёх
+// случаев, а не число. Держим его закрытым и здесь, чтобы промахнуться было
+// нечем.
+export const STICKY_WHEN = ['always', 'built', 'free']
+
+export function stickyNow(data, inStructure) {
+  const how = data?.stickyWhen ?? 'always'
+  if (!(data?.sticky > 0)) return 0
+  if (how === 'built') return inStructure ? data.sticky : 0
+  if (how === 'free') return inStructure ? 0 : data.sticky
+  return data.sticky
+}
+
+// Прилип ли шар прямо сейчас: он липкий и рядом есть поверхность.
+//
+// Щупаем на четыре стороны, а не только вниз. Вниз хватало «приземлению» —
+// шар, стоящий на полу, только там опору и имеет. Липкий держится за что
+// угодно: за потолок, за отвесную стену, за нижнюю грань выступа, — и если
+// смотреть только под ноги, прилипший к потолку выглядел бы летящим.
+function touchingAny(ctx, p) {
+  const d = p.radius + 2
+  return !!(ctx.surfaceAt(p.x, p.y + d) || ctx.surfaceAt(p.x, p.y - d)
+    || ctx.surfaceAt(p.x + d, p.y) || ctx.surfaceAt(p.x - d, p.y))
+}
+
 // Порог падения. Правило автора: свободный шар, движущийся по вертикали,
 // падает. Голое «скорость не ноль» не годится — на кромке контакта она дрожит
 // около нуля, и части мигали бы каждый кадр. Порог взят заметно выше этого
@@ -275,12 +347,16 @@ export default defineEntity({
       radius: data.r,
       mass: data.mass ?? 1,
       pinned: !!data.static,
-      restitution: 0.12,
-      smoothness: 0.55,
+      restitution: data.bounce ?? 0.12,
+      smoothness: data.smoothness ?? 0.55,
       // спящие живут по обычной физике и толкают друг друга,
       // активные проходят сквозь всё, кроме статики
       collision: { world: true, points: !!data.asleep },
       attachable: false,
+      key: ctx.keyOf(data.key),
+      halfW: data.halfW || 0,
+      halfH: data.halfH || 0,
+      sticky: stickyNow(data, false),
     })
     return {
       p, state: 'free', walk: null, climb: null, links: [], pre: new Map(), preview: [], ghost: null,
@@ -328,6 +404,14 @@ export default defineEntity({
     rt.wasContact = touching
     rt.fallV = touching ? 0 : p.vy
 
+    // Липкость держится за состоянием шара: три случая исходника различаются
+    // ровно тем, в конструкции он или нет.
+    const glue = stickyNow(data, rt.state === 'built' || rt.state === 'pull')
+    if (p.sticky !== glue) p.sticky = glue
+    // Поза «прилип» — не то же самое, что «липкий». Липкий, летящий в воздухе,
+    // ни к чему не прилип, и рисовать его надо как летящего.
+    rt.stuck = glue > 0 && touchingAny(ctx, p)
+
     // Объявляем поданное. Не «играем»: сущность не знает ни про звуковую
     // подсистему, ни про то, звучит ли уже что-то. У каждого подания свой
     // номер, иначе два одинаковых события подряд слились бы в одно.
@@ -339,9 +423,19 @@ export default defineEntity({
     // Смертельная поверхность убивает касанием и не разбирает, что шар делал:
     // конструкция, осевшая на шипы, обязана на них погибнуть, а не повиснуть.
     // Щупаем середину и обод — шар касается краем раньше, чем центром.
-    if (rt.state !== 'pull' && touchesDeadly(ctx, p)) {
+    // Лопающая поверхность разбирает того, кто из лопающихся. Повод тот же,
+    // что у гибели: из погибшего выходит то, что в нём было.
+    if (rt.state !== 'pull' && data.poppable && touches(ctx.burstingAt, ctx, p)) {
       ctx.emit('ball:lost')
-      ctx.despawnSelf()
+      ctx.despawnSelf('death')
+
+      return
+    }
+
+    if (rt.state !== 'pull' && touchesDeadly(ctx, p, !!data.tough)) {
+      ctx.emit('ball:lost')
+      // Погиб, а не просто ушёл: из погибшего выходит то, что в нём было.
+      ctx.despawnSelf('death')
       return
     }
 
@@ -417,7 +511,7 @@ export default defineEntity({
         if (rt.burning >= data.burnTime) {
           blast(ctx, p, data)
           ctx.emit('ball:lost')
-          ctx.despawnSelf()
+          ctx.despawnSelf('death')
           return
         }
       }
@@ -427,7 +521,7 @@ export default defineEntity({
     // меньше, и он же её рисует — так же, как у системного шара.
     const made = syncLinks(rt.pre, ctx, data, p, {
       spring: data.linkSpring ?? 1600,
-      damping: data.linkDamping ?? 0.25,
+      damping: data.linkDamping ?? 0.9,
       breakForce: data.linkBreak ?? 26000,
       rope: !!data.linkRope,
       // Длину покоя заранее построенной связи НЕ навязываем.
@@ -452,7 +546,7 @@ export default defineEntity({
     // а цепляться к нему можно сразу — в этом весь его смысл.
     if (data.static) {
       p.pinned = true
-      p.attachable = data.anchorable !== false
+      p.attachable = data.anchorable !== false && (!rt.stuck || data.anchorableStuck !== false)
       rt.state = 'built'
       ctx.setSpin(p, 0)
       return
@@ -460,8 +554,10 @@ export default defineEntity({
 
     rt.hover = !!ctx.pointer && Math.hypot(ctx.pointer.x - p.x, ctx.pointer.y - p.y) < p.radius + 14
     const inStructure = rt.state === 'built' || rt.state === 'pull'
-    // цепляться можно только к тому, кто это разрешает
+    // цепляться можно только к тому, кто это разрешает — и, если он прилип,
+    // только если разрешает и в прилипшем виде
     p.attachable = inStructure && data.anchorable !== false
+      && (!rt.stuck || data.anchorableStuck !== false)
     applyProfile(rt, ctx, data, inStructure)
     rt.cd = Math.max(0, rt.cd - dt)
     // у подъёмной силы есть потолок: у верхней кромки уровня она сходит на нет
@@ -580,9 +676,21 @@ export default defineEntity({
     const alpha = data.opacity ?? 1
     const moving = st === 'walk' || (st === 'free' && !rt?.asleep)
     const sq = moving ? ((rt?.gait ?? 1) - 0.5) * 0.26 : 0
-    const bodyShape = sq
-      ? { k: 'ellipse', layer, x, y, rx: r * (1 + sq), ry: r * (1 - sq), fill: data.color, stroke: '#7a2f14', sw: 2.5, opacity: ghost && !ok ? 0.65 : 1 }
-      : { k: 'circle', layer, x, y, r, fill: data.color, stroke: '#7a2f14', sw: 2.5, opacity: ghost && !ok ? 0.65 : 1 }
+    const skin = { fill: data.color, stroke: '#7a2f14', sw: 2.5, opacity: ghost && !ok ? 0.65 : 1 }
+    // Запасное тело — то, чем шар нарисован, пока ему не дали картинку.
+    // Картинке это всё не касается: она едет за телом и поворачивается с ним
+    // сама. А запасное обязано совпадать с тем, чем шар сталкивается, иначе
+    // автор в редакторе видит круг, а упирается углом.
+    const hw = data.halfW || 0, hh = data.halfH || 0
+    const bodyShape = hw || hh
+      ? {
+          k: 'rect', layer, x: x - hw - r, y: y - hh - r,
+          w: (hw + r) * 2, h: (hh + r) * 2, rx: r,
+          rot: (rt?.p?.angle ?? 0) * 180 / Math.PI, cx: x, cy: y, ...skin,
+        }
+      : sq
+        ? { k: 'ellipse', layer, x, y, rx: r * (1 + sq), ry: r * (1 - sq), ...skin }
+        : { k: 'circle', layer, x, y, r, ...skin }
     out.push(bodyShape)
 
     // прозрачность красит только тело: глаза остаются видимыми
@@ -780,15 +888,20 @@ export default defineEntity({
       if (rt.state === 'pull') {
         for (const l of [...p.links]) ctx.removeLink(l) // только теперь покидает конструкцию
         rt.links = []
+        // Отцепил — ход. Считается изменение конструкции, а не то, что игрок
+        // подержал шар в руках.
+        ctx.emit(EVENTS.move, { delta: 1 })
       }
       // телепорт в точку, где отпустили
       ctx.placeAt(p, at.x, at.y)
       p.pinned = false
 
       if (cands.length >= data.minLinks) {
+        // Прицепил — ход. А если не дотянулся и шар просто упал, хода нет.
+        ctx.emit(EVENTS.move, { delta: 1 })
         rt.links = cands.map((q) => ctx.addLink(p, q, {
           spring: data.linkSpring ?? 1600,
-          damping: data.linkDamping ?? 0.25,
+          damping: data.linkDamping ?? 0.9,
           breakForce: data.linkBreak ?? 26000,
           rope: !!data.linkRope,
           rest: data.linkRest || undefined,
@@ -832,6 +945,16 @@ export default defineEntity({
       { key: 'builtMass', label: 'Weight in a structure (negative floats)', type: 'range', min: -8, max: 6, step: 0.1, global: true },
       { key: 'sleepMass', label: 'Weight when asleep', type: 'range', min: -8, max: 20, step: 0.1, global: true },
       { key: 'suckable', label: 'A pipe can suck it in', type: 'bool', global: true },
+      { key: 'halfW', label: 'Body half-width beyond the rounding (0 = round)', type: 'number', min: 0, max: 400, step: 1, global: true },
+      { key: 'halfH', label: 'Body half-height beyond the rounding', type: 'number', min: 0, max: 400, step: 1, global: true },
+      { key: 'tough', label: 'Tough (sparing surfaces let it pass)', type: 'bool', global: true },
+      { key: 'poppable', label: 'Bursting surfaces pop it', type: 'bool', global: true },
+      { key: 'key', label: 'Key word (a lock with the same word opens)', type: 'text' },
+      { key: 'anchorableStuck', label: 'Others may attach to it while it is stuck', type: 'bool', global: true },
+      { key: 'smoothness', label: 'Smoothness', type: 'range', min: 0, max: 1, step: 0.05, global: true },
+      { key: 'bounce', label: 'Bounce', type: 'range', min: 0, max: 1, step: 0.05, global: true },
+      { key: 'sticky', label: 'Sticks to what it touches (px/s², beats gravity above it)', type: 'range', min: 0, max: 4000, step: 50, global: true },
+      { key: 'stickyWhen', label: 'Sticks when', type: 'pick', options: STICKY_WHEN, global: true },
       { key: 'anchorable', label: 'Can be linked to', type: 'bool', global: true },
       { key: 'static', label: 'Fixed in place (an anchor)', type: 'bool', global: true },
       { key: 'asleep', label: 'Asleep', type: 'bool' },
@@ -846,7 +969,7 @@ export default defineEntity({
       { key: 'wakeDist', label: 'Wakes sleepers within', type: 'range', min: 0, max: 600, step: 10, global: true },
       { key: 'linkRest', label: 'Link rest length (0 = however far apart they were)', type: 'range', min: 0, max: 600, step: 5, global: true },
       { key: 'linkSpring', label: 'Link stiffness', type: 'range', min: 100, max: 6000, step: 50, global: true },
-      { key: 'linkDamping', label: 'Link damping', type: 'range', min: 0, max: 1, step: 0.05, global: true },
+      { key: 'linkDamping', label: 'Link damping (1 ≈ no overshoot)', type: 'range', min: 0, max: 2, step: 0.05, global: true },
       { key: 'linkBreak', label: 'Link breaking force', type: 'range', min: 2000, max: 80000, step: 1000, global: true },
       { key: 'minLinks', label: 'Minimum links', type: 'number', min: 1, max: 6, step: 1 },
       { key: 'maxLinks', label: 'Maximum links', type: 'number', min: 1, max: 6, step: 1 },
@@ -1163,7 +1286,11 @@ function walk(rt, ctx, dt, data) {
     // наборе засасывание выключено, и такой шар доходит до края и остаётся.
     if (node.suction > 0) {
       if (data.suckable === false) { rt.state = 'free'; p.pinned = false; return }
-      ctx.emit(EVENTS.progress, { delta: 1 }); ctx.despawnSelf(); return
+      // «Забрали», а не «просто ушёл»: шар дошёл до трубы, задача выполнена.
+      // Разница важна тому, кто следит за своими копиями: потерянная копия
+      // освобождает место, а дошедшая — нет, иначе один раздатчик с пределом
+      // в одну штуку дал бы бесконечно много донесённых.
+      ctx.emit(EVENTS.progress, { delta: 1 }); ctx.despawnSelf('taken'); return
     }
     const next = nextLink(ctx, node, w.link)
     if (!next) { rt.state = 'free'; p.pinned = false; return }

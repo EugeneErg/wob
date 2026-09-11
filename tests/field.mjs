@@ -121,3 +121,62 @@ check('в ничто не ужимается', Math.abs(small.w) >= 12 && Math.a
 
 check('невидимое поле ничего не рисует', def.shapes({ ...box, show: false }, null, null).length === 0)
 check('видимое рисует рамку и стрелки', def.shapes({ ...box, ay: -900 }, null, null).length > 2)
+
+// --- выключенное поле -------------------------------------------------------------
+//
+// Выключено насовсем — не то же самое, что выключено сигналом. Сигнал щёлкают
+// по ходу игры, а это «поля тут нет»: так в чужом наборе помечают поле,
+// оставленное про запас.
+console.log('\n=== выключенное поле ===')
+
+const fell = (extra) => {
+  const w = new World({
+    width: 1600, height: 900, gravity: { x: 0, y: 1800 },
+    entities: [
+      { id: 'f', type: 'field', data: { ...getEntity('field').defaults(), x: 800, y: 400, w: 600, h: 600, ay: -3600, ...extra } },
+      { id: 'b', type: 'game-ball', data: { ...getEntity('game-ball').defaults(), x: 800, y: 400 } },
+    ],
+  })
+  for (let i = 0; i < 60; i++) w.step(1 / 60)
+  return w.instances.find((i) => i.id === 'b')?.rt.p.y ?? Infinity
+}
+
+check('включённое поле поднимает шар', fell({}) < 400)
+check('выключенное — не мешает падать', fell({ enabled: false }) > 400)
+check('enabled есть в инспекторе',
+  getEntity('field').editor.props().some((f) => f.key === 'enabled'))
+
+// --- только на тела ---------------------------------------------------------------
+//
+// Поле может двигать твёрдые тела и не трогать шары. Отличаются они не типом
+// сущности — мир типов не знает, — а тем, входит ли точка в твёрдое тело.
+console.log('\n=== только на тела ===')
+
+const bothIn = (extra) => {
+  const w = new World({
+    width: 1600, height: 900, gravity: { x: 0, y: 0 },
+    entities: [
+      { id: 'f', type: 'field', data: { ...getEntity('field').defaults(), x: 800, y: 400, w: 900, h: 700, ay: -1800, ...extra } },
+      { id: 'b', type: 'game-ball', data: { ...getEntity('game-ball').defaults(), x: 700, y: 400 } },
+      {
+        id: 'o', type: 'object',
+        data: { ...getEntity('object').defaults(), points: [[860, 380], [920, 380], [920, 420], [860, 420]], static: false },
+      },
+    ],
+  })
+  for (let i = 0; i < 60; i++) w.step(1 / 60)
+  const ball = w.instances.find((i) => i.id === 'b').rt.p.y
+  const box = w.instances.find((i) => i.id === 'o').rt.verts[0].y
+  return { ball, box }
+}
+
+const all = bothIn({})
+check('обычное поле поднимает и шар', all.ball < 400, `y ${all.ball.toFixed(0)}`)
+check('и тело', all.box < 380, `y ${all.box.toFixed(0)}`)
+
+const solidsOnly = bothIn({ geomOnly: true })
+check('поле только для тел шар не трогает', Math.abs(solidsOnly.ball - 400) < 1, `y ${solidsOnly.ball.toFixed(0)}`)
+check('а тело поднимает', solidsOnly.box < 380, `y ${solidsOnly.box.toFixed(0)}`)
+
+check('geomOnly есть в инспекторе',
+  getEntity('field').editor.props().some((f) => f.key === 'geomOnly'))

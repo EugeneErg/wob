@@ -21,12 +21,12 @@ export const newId = (prefix = 'e') => `${prefix}${UID++}${Math.random().toStrin
 
 // Всё, что меняет мир: в редакторе этого нет, отрисовка обязана быть чистой.
 export const CONTEXT_MUTATORS = [
-  'setSignal', 'shared',
+  'setSignal', 'keyOf', 'shared',
   'addPoint', 'addLink', 'addCollider', 'addBody', 'addWell', 'addMedium',
   'removeLink', 'removePoint', 'removeCollider', 'removeWell',
   'setRegion', 'applyAccel', 'setMass', 'setSpin', 'setHeat',
   'setVelocity', 'addImpulse', 'placeAt', 'setPinned',
-  'emit', 'despawnSelf', 'destroy', 'suggestView', 'sound',
+  'emit', 'despawnSelf', 'release', 'shockwave', 'destroy', 'suggestView', 'sound',
 ]
 
 // Фасад мира для сущности. Сущность видит только глобальные свойства чужих тел:
@@ -66,6 +66,25 @@ export class EntityContext {
   // Имя придумывает автор уровня в редакторе, поэтому сущности по-прежнему
   // ничего не знают друг о друге — только про строку, которую им написали.
   setSignal(name, value) { this.world.setSignal(name, value) }
+
+  /**
+   * Номер слова-ключа. Одно слово — один номер на весь мир.
+   *
+   * Замок ждёт слово, тело его носит, и ни одна сторона не знает другую —
+   * ровно как поле и выключатель знают друг о друге только имя сигнала.
+   * Хранилище точек числовое, поэтому слово сворачивается здесь, а не там.
+   */
+  keyOf(word) {
+    if (!word) return 0
+
+    const known = this.world._keys.get(word)
+    if (known) return known
+
+    const made = this.world._keys.size + 1
+    this.world._keys.set(word, made)
+
+    return made
+  }
   signal(name) { return this.world.signals.get(name) }
 
   // Куда стоило бы смотреть в этом кадре.
@@ -236,10 +255,17 @@ export class EntityContext {
   // Смертельна ли поверхность в этой точке. Отдельно от surfaceAt, потому что
   // спрашивают её иначе: не «что тут», а «не убьёт ли», каждый кадр и каждым
   // живым телом. На уровне без опасных поверхностей это одна проверка числа.
-  deadlyAt(x, y) {
+  //
+  // Спрашивающий говорит о себе одно: крепок он или нет. Поверхность может
+  // щадить крепких — в чужом наборе такая помечена отдельно, и разница видна:
+  // шипы губят всех подряд, а мясорубка перемалывает обычных и не берёт
+  // черепа. Без этого различия неуязвимый шар гибнет там, где по замыслу
+  // должен пройти, и уровень становится непроходимым.
+  deadlyAt(x, y, tough = false) {
     if (!this.world.physics.deadly) return false
     for (const c of this.world.physics.colliders) {
       if (!c.deadly) continue
+      if (tough && c.sparesTough) continue
       const b = c.bbox
       if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
       if (regionHas(c, x, y)) return true
@@ -254,6 +280,20 @@ export class EntityContext {
     if (!this.world.physics.detaching) return false
     for (const c of this.world.physics.colliders) {
       if (!c.detaching) continue
+      const b = c.bbox
+      if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
+      if (regionHas(c, x, y)) return true
+    }
+    return false
+  }
+
+  // Лопает ли поверхность в этой точке. Отдельно и с тем же счётчиком, что
+  // смертельность и отцепление: спрашивают её каждый кадр, а уровень без таких
+  // поверхностей платит одной проверкой числа.
+  burstingAt(x, y) {
+    if (!this.world.physics.bursting) return false
+    for (const c of this.world.physics.colliders) {
+      if (!c.bursting) continue
       const b = c.bbox
       if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
       if (regionHas(c, x, y)) return true
@@ -321,7 +361,87 @@ export class EntityContext {
   }
 
   emit(name, payload) { this.world.emit(name, { ...payload, from: this.id }) }
-  despawnSelf() { this.world.despawn(this._inst) }
+  /**
+   * Уйти из мира. Повод передаётся дальше — детям, которые его ждут.
+   *
+   * Поводов ровно два, и разница между ними видна игроку: «погиб» — это шипы,
+   * огонь, всё, от чего лопаются; «просто ушёл» — уехал в трубу или улетел за
+   * край. Засосанный трубой шар не должен вываливать начинку, улетевший за
+   * край — тем более.
+   */
+  despawnSelf(why = 'gone') { this.world.despawn(this._inst, why) }
+
+  /**
+   * Сказать миру, что здесь рвануло.
+   *
+   * Толчок телам взрывающийся раздаёт сам — это обычные силы, и мир для них не
+   * нужен. Сюда приходит другое: сам факт взрыва, с местом, охватом и силой.
+   * Есть то, что от взрыва не отлетает, а разрушается, и порог у него свой; кто
+   * именно рванул, ему при этом безразлично.
+   *
+   * Мир и здесь не знает типов: он разносит известие всем, кто завёл `blasted`,
+   * ровно как разносит сиротство детям исчезнувшего.
+   */
+  shockwave(x, y, radius, force) {
+    if (!(radius > 0) || !force) return
+
+    for (const inst of [...this.world.instances]) {
+      inst.def.blasted?.(inst.rt, inst.ctx, inst.data, { x, y, radius, force })
+    }
+  }
+
+  /**
+   * Выпустить придержанное — то, что до сих пор ждало своего часа.
+   *
+   * Мир не поднимал этих сущностей при загрузке: их держал тот, кто сказал про
+   * себя `holdsChildren`. Здесь они наконец рождаются, каждый со своим
+   * родством и на своём месте относительно держащего, — то есть ровно так, как
+   * их поставил автор, только там, куда держащий успел доехать.
+   *
+   * Имена выдаются заново: лопнуть может и второй такой же шар, а по именам
+   * ссылаются связи.
+   */
+  release(dx = 0, dy = 0, keep = false) {
+    const held = this.world._held.get(this.id) || []
+    const renamed = new Map()
+
+    for (const e of held) {
+      const under = renamed.get(e.parent) || e.parent
+      const born = this.world.spawn(e.type, e.data, newId('born'), under)
+
+      if (!born) continue
+
+      renamed.set(e.id, born.id)
+
+      // Сдвиг на путь, который держащий проехал с начала уровня. Автор ставил
+      // содержимое рядом с лопающимся, а лопнул тот совсем в другом месте —
+      // без сдвига начинка вывалилась бы там, где её нарисовали в редакторе.
+      //
+      // Сдвиг считает тот, кто держит: он знает и где стоял, и где стоит.
+      // Здесь только перенос точек и вершин — мир по-прежнему не знает, что за
+      // сущности он двигает.
+      if (dx || dy) {
+        for (const q of born.ctx.owned.points) { q.x += dx; q.y += dy; q.sx += dx; q.sy += dy }
+        for (const c of born.ctx.owned.colliders) {
+          this.world.physics.setRegion(c, [[c.points.map(([qx, qy]) => [qx + dx, qy + dy])]], true)
+        }
+        for (const w of born.ctx.owned.wells) { w.x += dx; w.y += dy }
+        born.frame = frameOf(born)
+      }
+
+      // Придержанное бывает вложенным: у рождения внутри может стоять другое.
+      // Его список переезжает на новое имя, иначе оно родилось бы пустым.
+      const inner = this.world._held.get(e.id)
+      if (inner) this.world._held.set(born.id, inner)
+    }
+
+    // Раздатчик оставляет придержанное себе: у него внутри не начинка, а
+    // образец, и по нему делают копию за копией. Рождение — наоборот, отдало и
+    // забыло.
+    if (!keep) this.world._held.delete(this.id)
+
+    return held.length
+  }
 
   // Что сущность создала. Мир пользуется этим сам (перенос, сборки, уборка),
   // сущностям поле не нужно.
@@ -436,6 +556,8 @@ export class World {
     this.view = null
     this.sounds = []
     this.signals = new Map()
+    // Слова-ключи: одно слово — один номер на весь мир.
+    this._keys = new Map()
     this.sharedStore = new Map()
     this.frame = 0
     this.missing = []   // типы, которых нет в сборке — уровень их не потерял, но и не показал
@@ -445,7 +567,49 @@ export class World {
     // два одинаковых ряда имён, а открытый рядом предпросмотр редактора
     // не сдвигает нумерацию игровой попытки.
     this._uid = 1
-    for (const e of level.entities || []) this.spawn(e.type, e.data, e.id, e.parent)
+    // Что-то поднимается не сразу.
+    //
+    // Сущность может сказать про себя `holdsChildren` — «дети мои, поднимать
+    // их буду я». Так устроено рождение: содержимое лопающегося стоит в уровне
+    // обычными сущностями, автор строит его обычными средствами, но до срока
+    // его в мире нет.
+    //
+    // Мир при этом не знает ни одного типа: он читает признак определения, как
+    // читает `z` или `title`, и держит поддеревья по имени держащего.
+    this._held = new Map()
+    const holders = new Set()
+
+    for (const e of level.entities || []) {
+      if (getEntity(e.type)?.holdsChildren) holders.add(e.id)
+    }
+
+    const byId = new Map((level.entities || []).map((e) => [e.id, e]))
+    // Держит ближайший держащий предок, а не самый верхний: если внутри
+    // рождения стоит другое рождение, внутреннее выпустит своё само, когда
+    // придёт его черёд.
+    const heldBy = (e) => {
+      let up = e.parent
+      for (let guard = 0; up && guard < 32; guard++) {
+        if (holders.has(up)) return up
+        up = byId.get(up)?.parent
+      }
+
+      return null
+    }
+
+    for (const e of level.entities || []) {
+      const holder = heldBy(e)
+
+      if (holder) {
+        const list = this._held.get(holder) || []
+        list.push(e)
+        this._held.set(holder, list)
+
+        continue
+      }
+
+      this.spawn(e.type, e.data, e.id, e.parent)
+    }
   }
 
   shared(name, factory, ownerId) {
@@ -509,9 +673,32 @@ export class World {
     return inst
   }
 
-  despawn(inst) {
+  despawn(inst, why = 'gone') {
     this._unbind(inst)
+    // Дети остаются в мире, но осиротевшими. Тому, кто этого ждал, говорим об
+    // этом до отвязки: рождению нужно знать, что родитель погиб, и где.
+    const orphans = this.instances.filter((child) => child.parent === inst.id)
+    // Где он был. Опорные координаты сущности — плоский список; первая пара и
+    // есть её место: у шара это его точка, у геометрии — первая вершина.
+    const frame = frameOf(inst)
+    const at = frame.length >= 2 ? { x: frame[0], y: frame[1] } : null
+
+    for (const child of orphans) {
+      child.def.orphaned?.(child.rt, child.ctx, child.data, why, at)
+    }
+
+    // И в обратную сторону: родителю говорят, что ребёнок ушёл, и по какому
+    // поводу. Симметрично сиротству, и нужно тому, кто следит за своими —
+    // раздатчику, у которого предел на живые копии.
+    if (inst.parent) {
+      const up = this.instances.find((x) => x.id === inst.parent)
+      up?.def.lost?.(up.rt, up.ctx, up.data, why, inst.id)
+    }
+
     for (const child of this.instances) if (child.parent === inst.id) { this._unbind(child); child.parent = null }
+    // Придержанное уходит вместе с тем, кто его держал: невыпущенное
+    // содержимое больше некому выпустить.
+    this._held.delete(inst.id)
     inst.ctx.destroy()
     const i = this.instances.indexOf(inst)
     if (i >= 0) this.instances.splice(i, 1)

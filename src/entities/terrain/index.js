@@ -13,9 +13,26 @@ export default defineEntity({
   defaults: () => ({
     points: [],
     smoothness: 0.35,
+    // Упругость поверхности: 0 — гасит удар насухо, 1 — отскок без потерь.
+    // Была зашита числом, и материал рельефа из чужого набора терял свою
+    // отскакиваемость молча: конвертер её читал и клал в мусор, потому что поля
+    // для неё не было. У подвижного тела оно было, у неподвижного нет — при
+    // том, что материал у них общий.
+    bounce: 0.05,
     walkable: true,   // можно ли по нему ходить
     deadly: false,    // губит живое при касании
+    // Щадит ли крепких. У смертельной поверхности гибнет всё, что коснулось,
+    // включая помеченное крепким; у щадящей — всё, кроме него.
+    sparesTough: false,
     detaching: false, // отцепляет коснувшееся от конструкции
+    // Лопает коснувшийся шар, если тот из лопающихся. Не смертельность:
+    // смертельная губит всякого, а эта разбирает на части того, у кого есть
+    // что выпустить наружу.
+    bursting: false,
+    // Липкость поверхности: с какой силой она держит коснувшееся, px/с².
+    // Мерится в тех же единицах, что тяготение уровня, и это не совпадение —
+    // удержать шар на потолке значит перебить именно его. Ноль — не липкая.
+    sticky: 0,
     stopsign: false,  // разворачивает идущего по ней
     fill: '#2a3326',
     edge: '#66804f',
@@ -25,10 +42,13 @@ export default defineEntity({
     const c = ctx.addCollider({
       points: data.points,
       smoothness: data.smoothness,
-      restitution: 0.05,
+      restitution: data.bounce ?? 0.05,
       walkable: data.walkable !== false,
       deadly: !!data.deadly,
+      sparesTough: !!data.sparesTough,
       detaching: !!data.detaching,
+      bursting: !!data.bursting,
+      sticky: data.sticky || 0,
       stopsign: !!data.stopsign,
     })
     return { c }
@@ -62,7 +82,7 @@ export default defineEntity({
       },
       finish(draft) {
         if (draft.points.length < 3) return null
-        return { points: draft.points, smoothness: 0.35, fill: '#2a3326', edge: '#66804f' }
+        return { points: draft.points, smoothness: 0.35, bounce: 0.05, fill: '#2a3326', edge: '#66804f' }
       },
     },
 
@@ -87,9 +107,13 @@ export default defineEntity({
 
     props: () => [
       { key: 'smoothness', label: 'Smoothness', type: 'range', min: 0, max: 1, step: 0.05, global: true },
+      { key: 'bounce', label: 'Bounce', type: 'range', min: 0, max: 1, step: 0.05, global: true },
       { key: 'walkable', label: 'Balls can walk on it', type: 'bool', global: true },
       { key: 'deadly', label: 'Deadly to touch', type: 'bool', global: true },
+      { key: 'sparesTough', label: 'But spares the tough', type: 'bool', global: true },
       { key: 'detaching', label: 'Knocks balls out of structures', type: 'bool', global: true },
+      { key: 'bursting', label: 'Bursts poppable balls', type: 'bool', global: true },
+      { key: 'sticky', label: 'Holds what touches it (px/s², beats gravity above it)', type: 'range', min: 0, max: 4000, step: 50, global: true },
       { key: 'stopsign', label: 'Walkers turn back here', type: 'bool', global: true },
       { key: 'fill', label: 'Fill', type: 'color' },
       { key: 'edge', label: 'Edge', type: 'color' },

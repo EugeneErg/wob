@@ -143,8 +143,19 @@ export default defineEntity({
 
     props: () => [
       { key: 'hard', label: 'Rigid (nothing can stop it)', type: 'bool' },
-      { key: 'speed', label: 'Speed, rev/s (0 = free hinge)', type: 'range', min: -2, max: 2, step: 0.05 },
-      { key: 'torque', label: 'Torque limit', type: 'range', min: 5, max: 300, step: 5 },
+      // Ползунком ни то, ни другое не задать.
+      //
+      // Скорость: колесо-убийца из чужого набора крутится со скоростью 0.08
+      // оборота в секунду, а шаг ползунка был 0.05 — то есть половина
+      // осмысленных значений между делениями не помещалась.
+      //
+      // Предел момента: он зависит от момента инерции того, что крутят, а тот
+      // растёт как масса на квадрат размера. Лёгкой заслонке нужны десятки
+      // рад/с², колесу 250×250 массой в пятьсот — сотые доли. Три порядка на
+      // одном ползунке не разложить, и нижняя граница 5 просто отрезала все
+      // тяжёлые тела: их нельзя было задать вообще.
+      { key: 'speed', label: 'Speed, rev/s (0 = free hinge)', type: 'number', min: -20, max: 20, step: 0.01 },
+      { key: 'torque', label: 'Torque limit, rad/s² (it grows with mass × size²)', type: 'number', min: 0, max: 10000, step: 0.01 },
       { key: 'r', label: 'Radius', type: 'range', min: 10, max: 90, step: 1 },
       { key: 'color', label: 'Color', type: 'color' },
     ],

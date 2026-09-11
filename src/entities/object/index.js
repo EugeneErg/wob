@@ -48,7 +48,29 @@ export default defineEntity({
     static: false,
     walkable: true,   // можно ли по нему ходить
     deadly: false,    // губит живое при касании
+    // Щадит ли крепких. Разница та же, что у неподвижной поверхности: смертельная
+    // губит всё, что коснулось, щадящая — всё, кроме помеченного крепким.
+    sparesTough: false,
     detaching: false, // отцепляет коснувшееся от конструкции
+    // Лопает коснувшийся шар, если тот из лопающихся. Не смертельность:
+    // смертельная губит всякого, а эта разбирает на части того, у кого есть
+    // что выпустить наружу.
+    bursting: false,
+    // Слово-ключ: замок с таким же словом открывается от этого тела. Пусто —
+    // безымянное, замками не ловится.
+    key: '',
+    // Липкость поверхности: с какой силой она держит коснувшееся, px/с².
+    // Мерится в тех же единицах, что тяготение уровня, и это не совпадение —
+    // удержать шар на потолке значит перебить именно его. Ноль — не липкая.
+    sticky: 0,
+    // Порог разрушения: с какой силой взрыв должен прийти в середину тела,
+    // чтобы оно разлетелось. Ноль — не разрушается вовсе.
+    //
+    // Мерится в тех же единицах, что сила взрыва у шара, и сравнивается с ней
+    // напрямую: в чужом наборе порог у ящиков стоит 1 и 2, а сила взрыва у
+    // разных шаров от сотой доли до тысячи, так что мелкая искра ящик не
+    // возьмёт, а бомба возьмёт.
+    breakForce: 0,
     stopsign: false,  // разворачивает идущего по ней
     // Оси, вокруг которых тело может поворачиваться. Каждая — точка в мировых
     // координатах, входящая в тело.
@@ -72,6 +94,9 @@ export default defineEntity({
     const per = Math.max(0.05, Math.abs(data.mass) / pts.length) * Math.sign(data.mass || 1)
     const verts = pts.map(([x, y]) => ctx.addPoint({
       x, y,
+      // Ключ носит каждая вершина: замок смотрит на точки, а тело для него —
+      // это его вершины и есть.
+      key: ctx.keyOf(data.key),
       radius: 3,
       mass: per,
       pinned: data.static,
@@ -105,7 +130,10 @@ export default defineEntity({
       restitution: data.restitution,
       walkable: data.walkable !== false,
       deadly: !!data.deadly,
+      sparesTough: !!data.sparesTough,
       detaching: !!data.detaching,
+      bursting: !!data.bursting,
+      sticky: data.sticky || 0,
       stopsign: !!data.stopsign,
     })
     return { verts, axes, body, col }
@@ -129,6 +157,38 @@ export default defineEntity({
       out.push({ k: 'poly', pts, closed: true, fill: 'none', stroke: '#d1495b', sw: 3, dash: '10 7', join: 'round' })
     }
     return out
+  },
+
+  // Середина тела — среднее по вершинам. Для порога разрушения этого хватает:
+  // честный центр тяжести многоугольника дал бы разницу, незаметную рядом с
+  // охватом взрыва в сотни пикселей.
+  /**
+   * Взрыв поблизости. Разлетается тело, а не отлетает: порог свой, и до него
+   * взрыв на него не действует никак — кроме обычного толчка, который приходит
+   * силами и мимо этого крючка.
+   *
+   * Сила падает к краю охвата так же, как и толчок: у самой середины взрыва
+   * она полная, на границе — ноль. Иначе ящик на дальнем краю разлетался бы от
+   * того же взрыва, что и ящик под ним.
+   *
+   * Уходит с поводом «погиб», а не «просто ушёл», — из разрушенного выходит
+   * то, что в нём было, если к нему прицеплено рождение.
+   */
+  blasted(rt, ctx, data, wave) {
+    const limit = data.breakForce || 0
+    if (limit <= 0) return
+
+    const vs = rt?.verts
+    if (!vs?.length) return
+
+    let mx = 0, my = 0
+    for (const v of vs) { mx += v.x; my += v.y }
+    const at = { x: mx / vs.length, y: my / vs.length }
+
+    const d = Math.hypot(at.x - wave.x, at.y - wave.y)
+    if (d > wave.radius) return
+
+    if ((1 - d / wave.radius) * wave.force >= limit) ctx.despawnSelf('death')
   },
 
   editor: {
@@ -182,7 +242,12 @@ export default defineEntity({
       },
       { key: 'walkable', label: 'Balls can walk on it', type: 'bool', global: true },
       { key: 'deadly', label: 'Deadly to touch', type: 'bool', global: true },
+      { key: 'breakForce', label: 'Blows apart at this blast force (0 — never)', type: 'number', min: 0, max: 2000, step: 1, global: true },
+      { key: 'sparesTough', label: 'But spares the tough', type: 'bool', global: true },
       { key: 'detaching', label: 'Knocks balls out of structures', type: 'bool', global: true },
+      { key: 'bursting', label: 'Bursts poppable balls', type: 'bool', global: true },
+      { key: 'key', label: 'Key word (a lock with the same word opens)', type: 'text' },
+      { key: 'sticky', label: 'Holds what touches it (px/s², beats gravity above it)', type: 'range', min: 0, max: 4000, step: 50, global: true },
       { key: 'stopsign', label: 'Walkers turn back here', type: 'bool', global: true },
       { key: 'fill', label: 'Fill', type: 'color' },
       { key: 'edge', label: 'Edge', type: 'color' },

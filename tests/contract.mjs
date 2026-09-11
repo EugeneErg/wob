@@ -70,13 +70,23 @@ const allowed = [
   'ax', 'ay',                          // силы за кадр
   'spin', 'angle', 'rigid',            // вращение диска и участие в жёстком теле
   'radius', 'mass', 'lift', 'restitution', 'smoothness', 'collision',
-  'attachable', 'suction', 'heat', 'pinned', 'gravityScale',
+  // Липкость добавлена сюда намеренно и в тот же список, что всасывание и
+  // жар: это свойство взаимодействия, а не приватные данные сущности. Точка с
+  // липкостью держится за то, чего коснулась, и никто при этом не знает, кто
+  // именно липнет — шар, тесто на стене или что-то, чего ещё не написали.
+  'attachable', 'suction', 'heat', 'sticky', 'pinned', 'gravityScale',
   'owner', 'group', 'links', 'removed']
 const extra = (sawForeign || []).filter((k) => !allowed.includes(k))
 console.log('4. поля чужого тела:', (sawForeign || []).join(','))
 console.log('   лишнего (типа, данных, рантайма соседа) не видно:', extra.length === 0)
 
 // 5. в мире нет способа спросить тип чужой сущности
+//
+// Ищется по именам, и это осознанно грубо: правило про ЧТЕНИЕ чужого, а имя —
+// единственное, что видно снаружи. Поэтому и метод, который рождает новое,
+// называется `birth`, а не `spawnEntity`: он ничего чужого не читает — тип и
+// данные он получает от того, кто зовёт, — но имя со словом «entity» здесь
+// значило бы, что фасад про сущности вообще, а он про тела и силы.
 const inst = w.instances.find((i) => i.type === 'test-widget')
 const api = Object.keys(inst.ctx).concat(Object.getOwnPropertyNames(Object.getPrototypeOf(inst.ctx)))
 const leaks = api.filter((k) => /type|instances|entity|def/i.test(k))

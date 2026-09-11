@@ -3,6 +3,29 @@ import { h } from 'vue'
 // Entities hand back a description of shapes rather than Vue components, so
 // they can be serialised and one day fetched from the server.
 
+// Как вписывать картинку в рамку.
+//
+// Сущности говорят это словами из CSS — 'contain', 'cover', — потому что так
+// это называется везде, кроме SVG. SVG знает только `preserveAspectRatio` со
+// своими 'xMidYMid meet' и 'xMidYMid slice', а неизвестное значение считает
+// ошибкой разбора и молча берёт своё умолчание.
+//
+// Молча — но не совсем: у шара каждая часть просила 'contain', и браузер писал
+// в консоль по ошибке на каждую отрисовку каждой части. Картинка при этом
+// выглядела правильно, потому что умолчание SVG совпадает с 'contain' — то есть
+// работало по случайности, а консоль была залита так, что настоящую ошибку в
+// ней было бы не найти.
+const FIT = { none: 'none', contain: 'xMidYMid meet', cover: 'xMidYMid slice' }
+
+const fit = (v) => FIT[v] || (v && v.includes(' ') ? v : 'none')
+
+function paint(s) {
+  const out = {}
+  if (s.tint !== undefined && s.tint !== 1) out.filter = `brightness(${s.tint})`
+  if (s.blend) out.mixBlendMode = s.blend
+  return Object.keys(out).length ? out : undefined
+}
+
 const ptsStr = (pts) => pts.map((p) => `${p[0]},${p[1]}`).join(' ')
 
 // Поворот и отражение картинки. Держим это здесь, а не в общем common(), потому
@@ -51,7 +74,14 @@ function draw(s, i) {
     case 'line':
       return h('line', { key: i, x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2, ...common(s) })
     case 'rect':
-      return h('rect', { key: i, x: s.x, y: s.y, width: s.w, height: s.h, rx: s.rx, ...common(s) })
+      return h('rect', {
+        key: i, x: s.x, y: s.y, width: s.w, height: s.h, rx: s.rx,
+        // Прямоугольник умеет поворачиваться: тело шара — прямоугольник со
+        // скруглением, и поворачивается оно вместе с конструкцией. Вокруг
+        // своей середины, а не вокруг начала координат.
+        transform: s.rot ? `rotate(${s.rot} ${s.cx ?? s.x + s.w / 2} ${s.cy ?? s.y + s.h / 2})` : undefined,
+        ...common(s),
+      })
     case 'path':
       return h('path', { key: i, d: s.d, ...common(s) })
     // Растр. Без src не рисуем ничего: пустой <image> в разных браузерах даёт
@@ -59,6 +89,31 @@ function draw(s, i) {
     // вместо картинки должна сущность, и по-своему.
     case 'image':
       if (!s.src) return null
+      // Замощение. Плитка кладётся образцом, а не выкладывается по одной
+      // картинке на клетку: по краю рамки последняя плитка почти всегда
+      // обрезана — полоса помех в чужом наборе повторена пятьдесят раз, и
+      // пятидесятая влезает наполовину, — а образец обрезает её сам.
+      //
+      // Имя образца собрано из места и номера фигуры: два образца в одном
+      // документе с одним именем дали бы вторую картинку в первом месте.
+      if (s.tileW > 0 || s.tileH > 0) {
+        const tw = s.tileW || s.w
+        const th = s.tileH || s.h
+        const id = `tile-${i}-${Math.round(s.x)}-${Math.round(s.y)}`
+        return h('g', { key: i }, [
+          h('defs', [h('pattern', {
+            id, x: s.x, y: s.y, width: tw, height: th, patternUnits: 'userSpaceOnUse',
+          }, [h('image', { href: s.src, x: 0, y: 0, width: tw, height: th, preserveAspectRatio: 'none' })])]),
+          h('rect', {
+            x: s.x, y: s.y, width: s.w, height: s.h,
+            fill: `url(#${id})`,
+            opacity: s.opacity ?? undefined,
+            transform: imageTransform(s),
+            style: paint(s),
+            class: s.class || undefined,
+          }),
+        ])
+      }
       return h('image', {
         key: i,
         href: s.src,
@@ -66,13 +121,19 @@ function draw(s, i) {
         // 'none' по умолчанию: ширина и высота заданы автором и обязаны
         // соблюдаться. Сохранять исходные пропорции — это отдельное решение,
         // и принимать его молча за автора неправильно.
-        preserveAspectRatio: s.fit || 'none',
+        preserveAspectRatio: fit(s.fit),
         transform: imageTransform(s),
         opacity: s.opacity ?? undefined,
         // Подкраска — чистая яркость: в наборах, ради которых это сделано, все
         // 143 значения одинаковы по каналам, от 0 (силуэт) до 192. Множитель по
         // каналу и есть brightness, отдельной матрицы цвета не требуется.
-        style: s.tint !== undefined && s.tint !== 1 ? { filter: `brightness(${s.tint})` } : undefined,
+        // Подкраска и наложение живут в одном style, поэтому собираются вместе.
+        //
+        // `plus-lighter` — это ровно сложение, а не его приближение: в чужом
+        // наборе так рисуют свечение, и `screen` дал бы похожую, но другую
+        // картинку на светлом фоне. Браузер, который его не знает, нарисует
+        // обычным наложением — то есть так, как было до этой строки.
+        style: paint(s),
         class: s.class || undefined,
       })
     case 'text':

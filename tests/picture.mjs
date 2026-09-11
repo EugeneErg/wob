@@ -179,3 +179,50 @@ const flipped = await renderToString(createSSRApp({
 }))
 check('отражение стало матрицей', flipped.includes('scale(-1 1)'),
   flipped.match(/transform="[^"]*"/)?.[0] || 'transform не найден')
+
+// --- замощение ------------------------------------------------------------------
+//
+// Картинка может не растягиваться по рамке, а замощать её плиткой. Кладётся
+// плитка образцом, а не выкладывается по одной картинке на клетку: по краю
+// рамки последняя плитка почти всегда обрезана — полоса помех в чужом наборе
+// это одна узкая картинка при масштабе пятьдесят, и пятидесятая влезает
+// наполовину. Образец обрезает её сам, выложенные картинки вылезли бы за край.
+console.log('\n=== замощение ===')
+
+const tiled = await renderToString(createSSRApp({
+  render: () => h('svg', null, [h(SvgScene, {
+    shapes: [{ k: 'image', src: PNG, x: 10, y: 20, w: 500, h: 40, tileW: 25, tileH: 40 }],
+  })]),
+}))
+
+check('замощённая картинка стала образцом', tiled.includes('<pattern'), tiled.slice(0, 200))
+check('плитка размером с плитку, а не с рамку',
+  /width="25"/.test(tiled) && /height="40"/.test(tiled))
+check('а закрашенная область — размером с рамку', /width="500"/.test(tiled))
+check('образец назван и на него ссылаются',
+  /id="tile-[^"]+"/.test(tiled) && /fill="url\(#tile-[^)]+\)"/.test(tiled))
+
+// Без замощения — по-прежнему простая картинка, без образца.
+const plainPic = await renderToString(createSSRApp({
+  render: () => h('svg', null, [h(SvgScene, {
+    shapes: [{ k: 'image', src: PNG, x: 0, y: 0, w: 100, h: 100 }],
+  })]),
+}))
+check('без замощения образца нет', !plainPic.includes('<pattern'))
+
+// Имя образца зависит от места: два замощения в одном документе не должны
+// подменять друг другу картинку.
+const two = await renderToString(createSSRApp({
+  render: () => h('svg', null, [h(SvgScene, {
+    shapes: [
+      { k: 'image', src: PNG, x: 0, y: 0, w: 100, h: 40, tileW: 20, tileH: 40 },
+      { k: 'image', src: PNG, x: 300, y: 0, w: 100, h: 40, tileW: 20, tileH: 40 },
+    ],
+  })]),
+}))
+const ids = [...two.matchAll(/id="(tile-[^"]+)"/g)].map((m) => m[1])
+equal('у двух замощений имена разные', new Set(ids).size, 2)
+
+for (const k of ['tileW', 'tileH']) {
+  check(`${k} есть в инспекторе`, def.editor.props().some((f) => f.key === k))
+}

@@ -30,6 +30,8 @@ export function readOnlyContext(level, entity) {
     surfaceAt: () => null,
     deadlyAt: () => false,
     detachingAt: () => false,
+    burstingAt: () => false,
+    shockwave: () => {},
     setHeat: () => {},
     view: null,
     sounds: [],

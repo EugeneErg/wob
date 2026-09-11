@@ -1,0 +1,365 @@
+{
+    "layers": {
+        "background": -60,
+        "midground": 0,
+        "overlay": 70
+    },
+    "entities": {
+        "birth": {
+            "fields": {
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "button": {
+            "fields": {
+                "counts": "boolean",
+                "depth": "number",
+                "enabledBy": "string",
+                "h": "number",
+                "latch": "boolean",
+                "over": "string",
+                "signal": "string",
+                "up": "string",
+                "w": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "camera": {
+            "fields": {
+                "color": "string",
+                "h": "number",
+                "shots": "array",
+                "show": "boolean",
+                "signal": "string",
+                "w": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "dispenser": {
+            "fields": {
+                "color": "string",
+                "limit": "number",
+                "r": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "field": {
+            "fields": {
+                "ax": "number",
+                "ay": "number",
+                "byMass": "boolean",
+                "color": "string",
+                "damping": "number",
+                "enabled": "boolean",
+                "geomOnly": "boolean",
+                "h": "number",
+                "invert": "boolean",
+                "show": "boolean",
+                "signal": "string",
+                "w": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "fire": {
+            "fields": {
+                "color": "string",
+                "invert": "boolean",
+                "r": "number",
+                "show": "boolean",
+                "signal": "string",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "game-ball": {
+            "fields": {
+                "anchorable": "boolean",
+                "anchorableStuck": "boolean",
+                "asleep": "boolean",
+                "blastForce": "number",
+                "blastRadius": "number",
+                "bounce": "number",
+                "builtMass": "number",
+                "builtR": "number",
+                "burnTime": "number",
+                "climbSpeed": "number",
+                "color": "string",
+                "dropMax": "number",
+                "fireColor": "string",
+                "fireLinks": "boolean",
+                "halfH": "number",
+                "halfW": "number",
+                "jump": "number",
+                "key": "string",
+                "linkBreak": "number",
+                "linkColor": "string",
+                "linkDamping": "number",
+                "linkRest": "number",
+                "linkRope": "boolean",
+                "linkSpring": "number",
+                "linkSrc": "string",
+                "linkWidth": "number",
+                "links": "array",
+                "mass": "number",
+                "maxLinks": "number",
+                "minLinks": "number",
+                "opacity": "number",
+                "parts": "array",
+                "poppable": "boolean",
+                "r": "number",
+                "range": "number",
+                "sizes": "array",
+                "sleepMass": "number",
+                "sleepR": "number",
+                "smoothness": "number",
+                "sounds": "array",
+                "speed": "number",
+                "static": "boolean",
+                "sticky": "number",
+                "stickyWhen": "string",
+                "suckable": "boolean",
+                "tough": "boolean",
+                "wakeDist": "number",
+                "walkForce": "number",
+                "waves": "array",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "gravity-well": {
+            "fields": {
+                "color": "string",
+                "falloff": "number",
+                "fill": "string",
+                "invert": "boolean",
+                "len": "number",
+                "lines": "number",
+                "movable": "boolean",
+                "pull": "number",
+                "radius": "number",
+                "range": "number",
+                "signal": "string",
+                "smoothness": "number",
+                "solid": "boolean",
+                "tilt": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "label": {
+            "fields": {
+                "align": "string",
+                "color": "string",
+                "depth": "number",
+                "outline": "string",
+                "rot": "number",
+                "size": "number",
+                "text": "string",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "lock": {
+            "fields": {
+                "color": "string",
+                "counts": "boolean",
+                "delay": "number",
+                "h": "number",
+                "invert": "boolean",
+                "key": "string",
+                "show": "boolean",
+                "signal": "string",
+                "w": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "motor": {
+            "fields": {
+                "color": "string",
+                "hard": "boolean",
+                "r": "number",
+                "speed": "number",
+                "torque": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "object": {
+            "fields": {
+                "breakForce": "number",
+                "bursting": "boolean",
+                "deadly": "boolean",
+                "detaching": "boolean",
+                "edge": "string",
+                "fill": "string",
+                "key": "string",
+                "mass": "number",
+                "pivots": "array",
+                "points": "array",
+                "restitution": "number",
+                "smoothness": "number",
+                "sparesTough": "boolean",
+                "static": "boolean",
+                "sticky": "number",
+                "stopsign": "boolean",
+                "walkable": "boolean"
+            },
+            "sometimes": []
+        },
+        "picture": {
+            "fields": {
+                "anim": "array",
+                "animDur": "number",
+                "animLoop": "boolean",
+                "depth": "number",
+                "fit": "string",
+                "flipX": "boolean",
+                "flipY": "boolean",
+                "h": "number",
+                "opacity": "number",
+                "rot": "number",
+                "src": "string",
+                "tileH": "number",
+                "tileW": "number",
+                "tint": "number",
+                "w": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "pipe": {
+            "fields": {
+                "color": "string",
+                "inner": "string",
+                "points": "array",
+                "power": "number",
+                "radius": "number"
+            },
+            "sometimes": []
+        },
+        "pool": {
+            "fields": {
+                "color": "string",
+                "density": "number",
+                "drag": "number",
+                "h": "number",
+                "surface": "string",
+                "w": "number",
+                "waves": "boolean",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "sign": {
+            "fields": {
+                "color": "string",
+                "depth": "number",
+                "edge": "string",
+                "panel": "string",
+                "r": "number",
+                "size": "number",
+                "text": "string",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "sound": {
+            "fields": {
+                "color": "string",
+                "invert": "boolean",
+                "loop": "boolean",
+                "show": "boolean",
+                "signal": "string",
+                "src": "string",
+                "volume": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "sparks": {
+            "fields": {
+                "additive": "boolean",
+                "ax": "number",
+                "ay": "number",
+                "count": "number",
+                "depth": "number",
+                "dir": "number",
+                "directed": "boolean",
+                "drag": "number",
+                "fade": "boolean",
+                "finalScale": "number",
+                "h": "number",
+                "lifeMax": "number",
+                "lifeMin": "number",
+                "opacity": "number",
+                "rotMax": "number",
+                "rotMin": "number",
+                "scaleMax": "number",
+                "scaleMin": "number",
+                "size": "number",
+                "speedMax": "number",
+                "speedMin": "number",
+                "spinMax": "number",
+                "spinMin": "number",
+                "spread": "number",
+                "srcs": "array",
+                "w": "number",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        },
+        "terrain": {
+            "fields": {
+                "bounce": "number",
+                "bursting": "boolean",
+                "deadly": "boolean",
+                "detaching": "boolean",
+                "edge": "string",
+                "fill": "string",
+                "points": "array",
+                "smoothness": "number",
+                "sparesTough": "boolean",
+                "sticky": "number",
+                "stopsign": "boolean",
+                "walkable": "boolean"
+            },
+            "sometimes": []
+        },
+        "track": {
+            "fields": {
+                "color": "string",
+                "dur": "number",
+                "invert": "boolean",
+                "keys": "array",
+                "loop": "boolean",
+                "show": "boolean",
+                "signal": "string",
+                "x": "number",
+                "y": "number"
+            },
+            "sometimes": []
+        }
+    }
+}

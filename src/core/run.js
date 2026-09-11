@@ -15,6 +15,7 @@ import { FixedClock, TICK_DT, TICK_RATE } from './clock.js'
 import { InputLog, applyEvent, DOWN, MOVE, UP, HOVER } from './input.js'
 import { CameraTrack } from './camera.js'
 import { forkWorld } from './fork.js'
+import { EVENTS } from './globals.js'
 import { Ladder } from './scrub.js'
 
 // Раз в столько тиков снимается контрольная отметка: секунда игры при 60 Гц.
@@ -39,6 +40,12 @@ export class Run {
     this.camera = mode === REPLAY ? CameraTrack.from(camera) : new CameraTrack()
     this.pending = []       // живой ввод, ждущий ближайшего тика
     this.paused = false
+    // Ходы. Считаются здесь, а не во вью, потому что это часть результата
+    // попытки наравне со временем: перепроверка прогона на сервере пересчитает
+    // запись и получит то же число, а слову игрока верить не придётся.
+    this.moves = 0
+    this.world.on(EVENTS.move, (e) => { this.moves += e.delta })
+
     this.finished = false   // цель уровня достигнута
     this.stopped = false    // попытка закончена: пройдена, брошена или доиграна
 
@@ -268,6 +275,7 @@ export class Run {
       seed: this.seed,
       rate: this.clock.dt ? Math.round(1 / this.clock.dt) : TICK_RATE,
       ticks: this.finished ? this.finishTick : this.clock.tick,
+      moves: this.moves,
       finished: this.finished,
       input: this.log.toJSON(),
       camera: this.camera.toJSON(),

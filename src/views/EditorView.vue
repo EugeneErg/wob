@@ -50,6 +50,21 @@
         <button class="btn ghost small" @click="leave">← Levels</button>
         <input v-model="level.name" class="name" spellcheck="false" />
         <label class="field inline">Goal <input v-model.number="level.goal" type="number" min="1" class="mini" /></label>
+        <!-- Отличие сверх прохождения. Считать ничего не надо: время и ходы
+             снимаются с каждой попытки наравне с тиками, здесь только порог. -->
+        <label class="field inline" title="A mark beyond finishing: the same run, done within a limit. Empty measure means the level has no mark.">
+          Mark
+          <select v-model="markBy" class="mini">
+            <option value="">—</option>
+            <option value="time">time, s</option>
+            <option value="moves">moves</option>
+            <option value="balls">balls</option>
+          </select>
+          <input v-if="markBy" v-model.number="markValue" type="number" min="1" step="1" class="mini" />
+          <label v-if="markBy" class="field inline" title="A required mark must be met to finish the level at all">
+            <input v-model="markRequired" type="checkbox" /> must
+          </label>
+        </label>
         <label class="field inline" title="The uniform part of the field. Zero is weightlessness, unless the level has attractors of its own">
           Gravity
           <input v-model.number="level.gravity.x" type="number" step="100" class="mini" />
@@ -370,6 +385,25 @@ onMounted(async () => {
   } catch { /* полка подождёт: без неё редактор рисует, просто без сохранённого */ }
 })
 const allAssets = computed(() => (assetTick.value, lib.assets()))
+
+// Отличие уровня. В данных это одно поле из трёх частей — чем меряем, сколько
+// и обязательно ли, — а в шапке три клетки, поэтому здесь они и сводятся.
+// Пустая мера значит, что отличия у уровня нет, и тогда поля вообще нет.
+const markBy = computed({
+  get: () => level.value?.extra?.by || '',
+  set: (by) => {
+    if (!level.value) return
+    level.value.extra = by ? { by, value: level.value.extra?.value || 1, required: !!level.value.extra?.required } : null
+  },
+})
+const markValue = computed({
+  get: () => level.value?.extra?.value ?? 1,
+  set: (v) => { if (level.value?.extra) level.value.extra.value = Math.max(1, Number(v) || 1) },
+})
+const markRequired = computed({
+  get: () => !!level.value?.extra?.required,
+  set: (v) => { if (level.value?.extra) level.value.extra.required = !!v },
+})
 const hot = computed(() => (assetTick.value, lib.hotAssets({
   storyId: props.storyId, chapterId: props.chapterId, levelId: props.levelId,
 })))
