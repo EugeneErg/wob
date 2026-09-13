@@ -14,7 +14,7 @@
 
 import { clamp, closestOnSegmentInto, insideRegion } from '../geom.js'
 import { HashGrid, PAIRS_MIN } from '../nsearch.js'
-import { F_POINTS, F_WORLD, F_FLUID } from '../particles.js'
+import { F_POINTS, F_WORLD, F_FLUID, F_BUILT, F_HITS_BUILT, F_BUILT_HITS, F_GRIP } from '../particles.js'
 import { StaticField } from '../sdfield.js'
 
 // Во сколько раз сопротивление качению меньше трения скольжения при той же
@@ -65,7 +65,9 @@ function collect(s, solid, src, coh) {
   const anyCoh = coh.size > 0
   let k = 0, q = 0, reach = 0, sumR = 0
   for (let i = 0; i < n; i++) {
-    if (!(FL[i] & (F_POINTS | F_FLUID))) continue
+    // В пары берём и тех, кто толкается только с построенным: они сквозь
+    // обычных проходят, а мимо конструкции пройти не должны.
+    if (!(FL[i] & (F_POINTS | F_FLUID | F_HITS_BUILT | F_BUILT_HITS))) continue
     solid[k] = i
     sumR += RD[i]
     const r = RC[i]
@@ -212,9 +214,20 @@ export class Contacts {
     // один из них частица среды, а второй в среде тонет.
     const fa = s.flags[a], fb = s.flags[b]
     if (!((fa & F_POINTS) && (fb & F_POINTS))) {
-      const coh = s.groups.cohesive
-      const ma = coh.has(s.group[a]), mb = coh.has(s.group[b])
-      if (!(ma !== mb && (ma ? (fb & F_FLUID) : (fa & F_FLUID)))) return
+      // Правило про построенное. Оно несимметрично, и потому разложено на два
+      // вопроса: «толкаюсь ли я с тем, кто в конструкции» и «толкаемся ли мы,
+      // пока оба в ней». Хватает того, чтобы этого хотела ОДНА сторона:
+      // контакт — общее дело двоих, и отказ одного не отменяет прихода
+      // другого.
+      const hitsBuilt = ((fa & F_HITS_BUILT) && (fb & F_BUILT))
+        || ((fb & F_HITS_BUILT) && (fa & F_BUILT))
+      const bothBuilt = (fa & F_BUILT) && (fb & F_BUILT)
+        && ((fa & F_BUILT_HITS) || (fb & F_BUILT_HITS))
+      if (!hitsBuilt && !bothBuilt) {
+        const coh = s.groups.cohesive
+        const ma = coh.has(s.group[a]), mb = coh.has(s.group[b])
+        if (!(ma !== mb && (ma ? (fb & F_FLUID) : (fa & F_FLUID)))) return
+      }
     }
     const wa = s.w[a], wb = s.w[b]
     const sum = wa + wb
@@ -506,7 +519,11 @@ export class Contacts {
         const j = s.lamN[i] + (vn < 0 ? -vn * (1 + rest) : 0)
 
         let nvt
-        if (!s.rigid[i] && R[i] > 1e-3) {
+        // Цепкая точка трётся как угол тела, а не как катящийся диск: узел
+        // постройки держится за землю. Иначе трение переводит скольжение в
+        // качение, и нога уезжает по пологому склону — в `RedCarpet` от этого
+        // весь мост сползал в овраг и проваливался за край мира.
+        if (!s.rigid[i] && !(s.flags[i] & F_GRIP) && R[i] > 1e-3) {
           // Свободный диск катится. Трение действует не на центр, а на точку
           // касания: проскальзывание там равно vt − ω·r. Импульс J меняет и
           // скорость (J/m), и вращение (−J·r/I); для диска I = ½mr², поэтому
@@ -572,6 +589,13 @@ export class Contacts {
   _contact(s, i, c, slack) {
     const rings = c.rings
     if (!rings || !rings.length) return null
+    // Нетвёрдой поверхности касаться нечем. Проверка здесь, а не в каждом
+    // вызывающем цикле: касание спрашивают и проекция, и скоростной проход, и
+    // пропустить её в одном из них значило бы получить трение о пустоту.
+    if (!c.solid) return null
+    // Вершина тела (у неё rigid > 0) сквозь такую поверхность проходит, шар —
+    // нет.
+    if (!c.bodies && s.rigid[i] > 0) return null
     const bb = c.bbox
     const px = s.x[i], py = s.y[i], r = s.radius[i]
     // Рамку раздуваем на ВЕСЬ интерес точки, а не на один её радиус.

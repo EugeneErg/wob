@@ -38,6 +38,7 @@ const ring = (x, y, r, n = 32) => {
 const wellFrom = (data, x, y, enabled = true) => makeWell({
   x, y,
   pull: data.pull,
+  core: data.core || 0,
   radius: data.radius,
   falloff: data.falloff,
   range: data.range,
@@ -109,7 +110,7 @@ function traceLines(wells, self, uniform, bounds, count, step = 15, maxSteps = 1
 // меняется само поле. Подпись поля — дешёвая проверка «а изменилось ли».
 const signOf = (wells, uniform) =>
   `${uniform.x | 0},${uniform.y | 0}|` +
-  wells.map((w) => `${w.x | 0},${w.y | 0},${w.pull | 0},${w.radius | 0},${w.falloff},${w.range | 0},${w.enabled ? 1 : 0}`).join(';')
+  wells.map((w) => `${w.x | 0},${w.y | 0},${w.pull | 0},${w.core | 0},${w.radius | 0},${w.falloff},${w.range | 0},${w.enabled ? 1 : 0}`).join(';')
 
 export default defineEntity({
   type: 'gravity-well',
@@ -120,6 +121,11 @@ export default defineEntity({
   defaults: () => ({
     x: 0, y: 0,
     pull: 1800,      // ускорение на поверхности, px/с²; минус — отталкивание
+    // Ускорение в самой середине. Ноль — как у однородного тела: в середине
+    // тяги нет, к поверхности она растёт по прямой. Задав его, можно сделать
+    // поле, убывающее наружу, — такого у настоящего тела не бывает, но автор
+    // уровня вправе нарисовать любую силу.
+    core: 0,
     radius: 90,      // радиус тела (поперёк сердцевины)
     // Полудлина сердцевины и её наклон в градусах. Ноль — источник круглый.
     //
@@ -293,6 +299,7 @@ export default defineEntity({
 
     props: () => [
       { key: 'pull', label: 'Pull at the surface', type: 'range', min: -4000, max: 4000, step: 50 },
+      { key: 'core', label: 'Pull at the very middle (0 — none, as in a solid body)', type: 'range', min: -4000, max: 4000, step: 50 },
       { key: 'len', label: 'Core half-length (0 = round)', type: 'number', min: 0, max: 4000, step: 1, global: true },
       { key: 'tilt', label: 'Core tilt, °', type: 'range', min: -90, max: 90, step: 1, global: true },
       { key: 'radius', label: 'Body radius', type: 'range', min: 8, max: 400, step: 2 },

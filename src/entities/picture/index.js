@@ -91,6 +91,15 @@ export default defineEntity({
     opacity: 1,
     depth: LAYERS.background + 10,
     src: '',          // ссылка на загруженный файл
+    // Несколько картинок на выбор: какая появится, решается при появлении.
+    //
+    // Нужно там, где одинаковых картинок много и одинаковость бросается в
+    // глаза: след гибели в чужом наборе взят из двух-трёх пятен, и сорок
+    // одинаковых клякс на полу выглядели бы штампом, а не побоищем.
+    //
+    // Пусто — картинка одна, та, что в `src`. Список не заменяет `src`, а
+    // дополняет его: в редакторе видно определённое, а не «одну из».
+    srcs: [],
     fit: 'none',      // 'none' — растянуть точно по рамке; иначе см. preserveAspectRatio
     // Размер одной плитки, если картинка замощает рамку, а не растягивается по
     // ней. Ноль — не замощает; тогда рамка и есть картинка.
@@ -110,7 +119,15 @@ export default defineEntity({
     animLoop: true,
   }),
 
-  // Тел нет. spawn не нужен вовсе — мир зовёт его, только если он объявлен.
+  // Тел нет; spawn нужен только ради выбора картинки из нескольких.
+  spawn(ctx, data) {
+    // Случайное число берётся, ТОЛЬКО если выбирать есть из чего: поток
+    // случайности общий на мир, и лишний вызов сдвинул бы всё, что тянут
+    // после, — у соседнего шара поехала бы походка.
+    const many = Array.isArray(data.srcs) && data.srcs.length > 1
+
+    return { pick: many ? data.srcs[Math.floor(ctx.rng.range(0, data.srcs.length)) % data.srcs.length] : '' }
+  },
 
   shapes(data, rt, ctx) {
     const a = animate(data, ctx?.time || 0)
@@ -134,7 +151,7 @@ export default defineEntity({
     // невидимой и неубираемой — её не найти, чтобы удалить или задать файл.
     // В игре рамка тоже честнее пустоты: автор увидит, что забыл, а не будет
     // гадать, почему задник не появился.
-    if (!data.src) {
+    if (!data.src && !rt?.pick) {
       return [{
         k: 'rect', layer,
         x, y, w, h,
@@ -144,7 +161,7 @@ export default defineEntity({
 
     return [{
       k: 'image', layer,
-      src: data.src,
+      src: rt?.pick || data.src,
       x, y, w, h,
       rot,
       fit: data.fit || 'none',
@@ -245,6 +262,7 @@ export default defineEntity({
 
     props: () => [
       { key: 'src', label: 'Picture', type: 'media' },
+      { key: 'srcs', label: 'Pick one of these when it appears', type: 'media-list' },
       { key: 'w', label: 'Width', type: 'number', min: MIN, max: 8000, step: 1 },
       { key: 'h', label: 'Height', type: 'number', min: MIN, max: 8000, step: 1 },
       { key: 'tileW', label: 'Tile width (0 — stretch instead)', type: 'number', min: 0, max: 4000, step: 1 },

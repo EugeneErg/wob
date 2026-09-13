@@ -72,6 +72,15 @@ export default defineEntity({
     // возьмёт, а бомба возьмёт.
     breakForce: 0,
     stopsign: false,  // разворачивает идущего по ней
+    // Твёрдая ли: толкает ли то, что в неё зашло. Нетвёрдая по-прежнему губит,
+    // отцепляет и лопает — так делаются датчики и зоны, которых не должно быть
+    // видно как стены.
+    solid: true,
+    // Сталкиваются ли с ней тела. Шары сталкиваются всегда. Выключают там, где
+    // механизм заходит в неподвижное: голова на шее, рука в гнезде.
+    touchesBodies: true,
+    // Не пускает связь сквозь себя. Выключенная — сквозь неё строят.
+    blocksLinks: true,
     // Оси, вокруг которых тело может поворачиваться. Каждая — точка в мировых
     // координатах, входящая в тело.
     //
@@ -102,7 +111,11 @@ export default defineEntity({
       pinned: data.static,
       restitution: data.restitution,
       smoothness: data.smoothness,
-      collision: { world: true, points: false },
+      // Вершины тела толкаются о геометрию, только если тело твёрдое и само
+      // сталкивается с геометрией. Нетвёрдое проходит сквозь всё; несталкивающееся
+      // проходит сквозь неподвижное, но шары его по-прежнему толкают — их
+      // касание считается по контуру, а не по вершинам.
+      collision: { world: data.solid !== false && data.touchesBodies !== false, points: false },
       attachable: false,
     }))
     // Оси входят в тело, но не в контур: по ним не сталкиваются и их не видно
@@ -135,6 +148,9 @@ export default defineEntity({
       bursting: !!data.bursting,
       sticky: data.sticky || 0,
       stopsign: !!data.stopsign,
+      solid: data.solid !== false,
+      bodies: data.touchesBodies !== false,
+      blocksLinks: data.blocksLinks !== false,
     })
     return { verts, axes, body, col }
   },
@@ -142,7 +158,9 @@ export default defineEntity({
   shapes(data, rt) {
     const pts = rt?.verts ? rt.verts.map((p) => [p.x, p.y]) : data.points
     if (pts.length < 3) return []
-    const out = [{ k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 3, join: 'round' }]
+    const out = [data.solid === false
+      ? { k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 2, join: 'round', dash: '6 6', opacity: 0.35 }
+      : { k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 3, join: 'round' }]
     // насечка, чтобы вращение было видно
     const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0])
     out.push({ k: 'line', x1: c[0], y1: c[1], x2: pts[0][0], y2: pts[0][1], stroke: data.edge, sw: 1.5, opacity: 0.45 })
@@ -249,6 +267,9 @@ export default defineEntity({
       { key: 'key', label: 'Key word (a lock with the same word opens)', type: 'text' },
       { key: 'sticky', label: 'Holds what touches it (px/s², beats gravity above it)', type: 'range', min: 0, max: 4000, step: 50, global: true },
       { key: 'stopsign', label: 'Walkers turn back here', type: 'bool', global: true },
+      { key: 'solid', label: 'Solid (off — a zone: still kills, detaches, bursts)', type: 'bool', global: true },
+      { key: 'touchesBodies', label: 'Bodies collide with it', type: 'bool', global: true },
+      { key: 'blocksLinks', label: 'Links cannot be built through it', type: 'bool', global: true },
       { key: 'fill', label: 'Fill', type: 'color' },
       { key: 'edge', label: 'Edge', type: 'color' },
     ],

@@ -150,3 +150,42 @@ w.step(1 / 60)
 const hot = w.physics.points.filter((p) => p.heat > 0)
 equal('очаг ставит жар в точке', hot.length, 1)
 near('и радиус точки равен объявленному', hot[0].radius, 40, 1e-9)
+
+// --- 9. пламя бежит по связи ------------------------------------------------
+// В чужом наборе у горючей связи есть скорость горения и задержка, с которой
+// она занимается. Разница с порогом «половина срока» видна в игре: бегущее
+// пламя можно обогнать и отрезать горящую часть, а порог такого выбора не даёт.
+console.log('\n=== пламя бежит по связи ===')
+
+const runner = (extra) => world([
+  fire(300),
+  ball('b0', 340, { burnTime: 6, links: ['b1'], ...extra }),
+  ball('b1', 640, { burnTime: 6, links: ['b0'], ...extra }),
+])
+
+// Связь длиной 300 px при скорости 100 px/с — три секунды хода.
+w = runner({ fireSpeed: 100 })
+let lit = null
+for (let i = 0; i < 60 * 5 && lit === null; i++) {
+  w.step(1 / 60)
+  const far = w.instances.find((x) => x.id === 'b1')
+  if (far?.rt?.burning) lit = +(i / 60).toFixed(2)
+}
+check('дальний занимается, когда пламя дошло', lit !== null && Math.abs(lit - 3) < 0.2, `занялся на ${lit} с`)
+
+// Та же связь, но с задержкой в секунду: пламя выходит на секунду позже.
+w = runner({ fireSpeed: 100, fireDelay: 1 })
+let late = null
+for (let i = 0; i < 60 * 6 && late === null; i++) {
+  w.step(1 / 60)
+  const far = w.instances.find((x) => x.id === 'b1')
+  if (far?.rt?.burning) late = +(i / 60).toFixed(2)
+}
+check('задержка отодвигает ровно на себя', late !== null && Math.abs(late - 4) < 0.2, `занялся на ${late} с`)
+
+// Обогнать и отрезать: рвём связь, пока пламя на полпути.
+w = runner({ fireSpeed: 100 })
+run(w, 1.5)
+w.physics.removeLink(w.physics.links[0])
+run(w, 6)
+equal('отрезанный до подхода пламени уцелел', alive(w).join(), 'b1')

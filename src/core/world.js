@@ -236,6 +236,10 @@ export class EntityContext {
   // ровно то, ради чего спрашивают.
   surfaceAt(x, y) {
     for (const c of this.world.physics.colliders) {
+      // Нетвёрдая — не опора и не преграда: по ней не ходят и сквозь неё
+      // дует. Губить и отцеплять она при этом не перестаёт — это спрашивают
+      // отдельными дверями ниже.
+      if (!c.solid) continue
       const b = c.bbox
       if (b && (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)) continue
       if (regionHas(c, x, y)) {
@@ -338,6 +342,7 @@ export class EntityContext {
   // Мешает ли статическая геометрия отрезку a—b
   isBlocked(a, b, samples = 10) {
     for (const c of this.world.physics.colliders) {
+      if (!c.blocksLinks) continue
       for (let i = 1; i < samples; i++) {
         const t = i / samples
         const x = a.x + (b.x - a.x) * t

@@ -28,7 +28,9 @@ const ground = {
 
 console.log('=== сущность объявлена ===')
 equal('тип есть в реестре', def?.type, 'picture')
-check('тел не заводит', !def.spawn, 'spawn не объявлен')
+// spawn у картинки есть, но тел он не заводит: он нужен только затем, чтобы
+// выбрать одну картинку из нескольких, когда их дали списком.
+check('тел не заводит', !def.spawn({ rng: { range: () => 0 } }, { srcs: [] }).p, 'тела в рантайме нет')
 
 // --- 1. фигуры --------------------------------------------------------------
 console.log('\n=== фигуры ===')
@@ -225,4 +227,30 @@ equal('у двух замощений имена разные', new Set(ids).siz
 
 for (const k of ['tileW', 'tileH']) {
   check(`${k} есть в инспекторе`, def.editor.props().some((f) => f.key === k))
+}
+
+console.log('\n=== одна из нескольких ===')
+
+// Сорок одинаковых клякс на полу выглядели бы штампом, а не побоищем, поэтому
+// след гибели в чужом наборе взят из нескольких пятен. Какое достанется — решает
+// появление, и у каждой картинки оно своё.
+{
+  const many = { ...def.defaults(), x: 100, y: 100, w: 40, h: 40, src: 'a.png', srcs: ['a.png', 'b.png', 'c.png'] }
+  const w = new World({
+    width: 800, height: 600, gravity: { x: 0, y: 0 },
+    entities: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: `p${i}`, type: 'picture', data: { ...many, x: i * 60 } })),
+  })
+  w.step(1 / 60)
+  const got = w.instances.map((i) => i.def.shapes(i.data, i.rt, i.ctx)[0].src)
+  check('каждая взяла что-то из списка', got.every((g) => many.srcs.includes(g)), got.join(','))
+  check('и не все одинаковые', new Set(got).size > 1, `разных ${new Set(got).size} из ${got.length}`)
+}
+
+{
+  // Один источник — выбирать не из чего, и случайное число не тратится: поток
+  // случайности общий на мир, и лишний вызов сдвинул бы всё, что тянут после.
+  const one = { ...def.defaults(), x: 10, y: 10, w: 40, h: 40, src: 'a.png', srcs: ['a.png'] }
+  const w = new World({ width: 400, height: 300, gravity: { x: 0, y: 0 }, entities: [{ id: 'p', type: 'picture', data: one }] })
+  w.step(1 / 60)
+  equal('одна картинка остаётся сама собой', w.instances[0].def.shapes(one, w.instances[0].rt, w.instances[0].ctx)[0].src, 'a.png')
 }

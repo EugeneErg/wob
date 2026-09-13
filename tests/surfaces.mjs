@@ -8,7 +8,7 @@
 import '../src/entities/index.js'
 import { World } from '../src/core/world.js'
 import { getEntity } from '../src/core/registry.js'
-import { check, equal } from './assert.mjs'
+import { check, equal, near } from './assert.mjs'
 
 const B = getEntity('game-ball').defaults()
 const T = getEntity('terrain').defaults()
@@ -172,3 +172,63 @@ const plain = getEntity('terrain').shapes({ ...T, points: [[0, 0], [10, 0], [10,
 const hazard = getEntity('terrain').shapes({ ...T, points: [[0, 0], [10, 0], [10, 10]], deadly: true }, null, null)
 check('опасный контур выглядит иначе', hazard.length === plain.length + 1 && hazard.at(-1).dash,
   `обычный ${plain.length} фигур, опасный ${hazard.length}`)
+
+// --- узел постройки цепляется --------------------------------------------------
+// Круглое тело катится — это верно для камня и бочки, но не для узла постройки:
+// он держится за землю. Без этого нога тихо уезжает по пологому склону, и
+// постройка съезжает целиком: в `RedCarpet` мост так уходил в овраг и
+// проваливался за край мира.
+console.log('\n=== узел постройки цепляется за землю ===')
+{
+  const T = getEntity('terrain').defaults()
+  const B = { ...getEntity('game-ball').defaults(), climber: false, jump: 0, speed: 0, walkForce: 0 }
+  const slide = (built) => {
+    const w = new World({
+      width: 1200, height: 800, gravity: { x: 0, y: 1800 },
+      entities: [
+        { id: 'g', type: 'terrain', data: { ...T, points: [[0, 500], [1200, 700], [1200, 800], [0, 600]] } },
+        { id: 'a', type: 'game-ball', data: { ...B, x: 500, y: 480, ...(built ? { links: ['b'] } : {}) } },
+        { id: 'b', type: 'game-ball', data: { ...B, x: 610, y: 480, ...(built ? { links: ['a'] } : {}) } },
+      ],
+    })
+    const one = w.instances.find((i) => i.id === 'a')
+    const x0 = one.rt.p.x
+    for (let i = 0; i < 300; i++) w.step(1 / 60)
+    return +(one.rt.p.x - x0).toFixed(0)
+  }
+
+  const loose = slide(false)
+  const node = slide(true)
+  // Уклон пологий, поэтому и разница в десятках пикселей, а не в сотнях: важно
+  // не то, что узел совсем не дрогнул, а что он держится там, где одинокий уже
+  // уехал втрое дальше.
+  check('одинокий шар по склону катится', Math.abs(loose) > 30, `уехал на ${loose} px`)
+  check('а узел постройки держится', Math.abs(node) < Math.abs(loose) / 2.5, `сдвинулся на ${node} против ${loose} px`)
+}
+
+// --- гость на чужой постройке -------------------------------------------------
+// У шара два веса: свой и башенный. Идущий по связям держится за них руками, а
+// не давит сверху, и для постройки он такой же жилец, как её собственный узел.
+// Без этого четверо гостей весят вдесятеро больше того, по чему идут.
+console.log('\n=== вес гостя ===')
+{
+  const B = getEntity('game-ball').defaults()
+  const weigh = (data) => {
+    const w = new World({
+      width: 800, height: 600, gravity: { x: 0, y: 0 },
+      entities: [{ id: 'b', type: 'game-ball', data: { ...B, x: 400, y: 300, ...data } }],
+    })
+    w.step(1 / 60)
+    const one = w.instances[0]
+    one.rt.state = 'walk'
+    w.step(1 / 60)
+    return one.rt.p.mass
+  }
+
+  // Обычная тянучка: в гостях весит как узел, вдесятеро меньше своего.
+  // Вес хранится дробью одинарной точности, поэтому сверяем с допуском.
+  near('обычный гость весит как узел', weigh({ mass: 1, builtMass: 0.1 }), 0.1, 1e-6)
+  // Летающий: у него башенный вес БОЛЬШЕ своего — он тянет тем сильнее, чем
+  // прочнее сидит. В гостях он не должен становиться тяжелее, чем был.
+  near('летающий гость не тяжелеет', weigh({ mass: 1, builtMass: -5 }), 1, 1e-6)
+}

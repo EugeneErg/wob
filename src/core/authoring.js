@@ -78,7 +78,7 @@ export const describeNode = (storyId, chapterId, node) => enqueue({
   storyId,
   method: 'patch',
   path: `/api/stories/${storyId}/chapters/${chapterId}/nodes/${node.id}`,
-  body: { name: node.name || '', image: node.image || '', outro: node.outro || '' },
+  body: { name: node.name || '', note: node.note || '', image: node.image || '', outro: node.outro || '' },
 })
 
 export const describeChapter = (storyId, chapter) => enqueue({
@@ -117,7 +117,7 @@ export const saveChapterMap = (storyId, chapter) => enqueue({
     canvas: chapter.canvas || null,
     nodes: (chapter.nodes || []).map((n) => ({
       id: n.id, levelId: n.levelId, x: n.x, y: n.y,
-      next: n.next || [], name: n.name || '', image: n.image || '', outro: n.outro || '',
+      next: n.next || [], name: n.name || '', note: n.note || '', image: n.image || '', outro: n.outro || '',
     })),
   },
 })

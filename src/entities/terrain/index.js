@@ -34,6 +34,15 @@ export default defineEntity({
     // удержать шар на потолке значит перебить именно его. Ноль — не липкая.
     sticky: 0,
     stopsign: false,  // разворачивает идущего по ней
+    // Твёрдая ли: толкает ли то, что в неё зашло. Нетвёрдая по-прежнему губит,
+    // отцепляет и лопает — так делаются датчики и зоны, которых не должно быть
+    // видно как стены.
+    solid: true,
+    // Сталкиваются ли с ней тела. Шары сталкиваются всегда. Выключают там, где
+    // механизм заходит в неподвижное: голова на шее, рука в гнезде.
+    touchesBodies: true,
+    // Не пускает связь сквозь себя. Выключенная — сквозь неё строят.
+    blocksLinks: true,
     fill: '#2a3326',
     edge: '#66804f',
   }),
@@ -50,6 +59,9 @@ export default defineEntity({
       bursting: !!data.bursting,
       sticky: data.sticky || 0,
       stopsign: !!data.stopsign,
+      solid: data.solid !== false,
+      bodies: data.touchesBodies !== false,
+      blocksLinks: data.blocksLinks !== false,
     })
     return { c }
   },
@@ -57,8 +69,13 @@ export default defineEntity({
   shapes(data, rt) {
     const pts = rt?.c ? rt.c.points : data.points
     if (pts.length < 2) return []
+    // Нетвёрдая зона рисуется пунктиром и полупрозрачно: сплошная заливка
+    // обещала бы стену там, где шар пройдёт насквозь.
+    const zone = data.solid === false
     const out = [
-      { k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 4, join: 'round' },
+      zone
+        ? { k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 2, join: 'round', dash: '6 6', opacity: 0.35 }
+        : { k: 'poly', pts, closed: true, fill: data.fill, stroke: data.edge, sw: 4, join: 'round' },
     ]
     // Опасность видна, а не подразумевается: контур, о который гибнут, обязан
     // выглядеть иначе, иначе автор узнает о нём, только потеряв шар.
@@ -115,6 +132,9 @@ export default defineEntity({
       { key: 'bursting', label: 'Bursts poppable balls', type: 'bool', global: true },
       { key: 'sticky', label: 'Holds what touches it (px/s², beats gravity above it)', type: 'range', min: 0, max: 4000, step: 50, global: true },
       { key: 'stopsign', label: 'Walkers turn back here', type: 'bool', global: true },
+      { key: 'solid', label: 'Solid (off — a zone: still kills, detaches, bursts)', type: 'bool', global: true },
+      { key: 'touchesBodies', label: 'Bodies collide with it', type: 'bool', global: true },
+      { key: 'blocksLinks', label: 'Links cannot be built through it', type: 'bool', global: true },
       { key: 'fill', label: 'Fill', type: 'color' },
       { key: 'edge', label: 'Edge', type: 'color' },
     ],

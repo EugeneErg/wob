@@ -23,7 +23,7 @@ const unite = (a, b) => ({
 })
 const countStatic = (cols) => {
   let n = 0
-  for (const c of cols) if (!c.dynamic && !c.removed) n++
+  for (const c of cols) if (!c.dynamic && !c.removed && c.solid !== false) n++
   return n
 }
 import { closestOnSegmentInto } from './geom.js'
@@ -41,7 +41,7 @@ export class StaticField {
   static keyOf(colliders) {
     let k = ''
     for (const c of colliders) {
-      if (c.dynamic || c.removed) continue
+      if (c.dynamic || c.removed || c.solid === false) continue
       k += c.id + ':' + (c.stamp || 0) + ';'
     }
     return k
@@ -59,7 +59,7 @@ export class StaticField {
     let patch = null, partial = this.ready
     if (partial) {
       for (const c of colliders) {
-        if (c.dynamic || c.removed) continue
+        if (c.dynamic || c.removed || c.solid === false) continue
         if ((c.stamp || 0) === (this._stamps && this._stamps.get(c.id))) continue
         if (!c.dirty) { partial = false; break }
         patch = patch ? unite(patch, c.dirty) : { ...c.dirty }
@@ -74,7 +74,7 @@ export class StaticField {
 
     this._stamps = new Map()
     for (const c of colliders) {
-      if (c.dynamic || c.removed) continue
+      if (c.dynamic || c.removed || c.solid === false) continue
       this._stamps.set(c.id, c.stamp || 0)
       c.dirty = null
     }
@@ -84,7 +84,7 @@ export class StaticField {
   // Пересчитать поле в прямоугольнике. Расширяем его на far: дальше этого
   // расстояние измениться не могло — там оно и так упёрлось в потолок.
   rebuild(colliders, rect) {
-    this.stat = colliders.filter((c) => !c.dynamic && !c.removed && c.rings && c.rings.length)
+    this.stat = colliders.filter((c) => !c.dynamic && !c.removed && c.solid !== false && c.rings && c.rings.length)
     if (!this.stat.length) { this.ready = false; return }
     const cell = this.cell, far = this.far
     const i0 = Math.max(0, Math.floor((rect.x - far - this.x0) / cell))
@@ -110,7 +110,7 @@ export class StaticField {
   }
 
   build(colliders, bounds, maxDist) {
-    const stat = colliders.filter((c) => !c.dynamic && !c.removed && c.rings && c.rings.length)
+    const stat = colliders.filter((c) => !c.dynamic && !c.removed && c.solid !== false && c.rings && c.rings.length)
     this.stat = stat
     if (!stat.length) { this.ready = false; return }
 

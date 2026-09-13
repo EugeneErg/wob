@@ -75,6 +75,8 @@ const report = await page.evaluate(async ({ email, seconds }) => {
     weak: [],
     lostAtOnce: 0,
     lostLevels: [],
+    sleepers: 0,
+    strayed: [],
     unresolved: [],
     slow: [],
     failed: [],
@@ -99,9 +101,23 @@ const report = await page.evaluate(async ({ email, seconds }) => {
     walk(entities)
 
     const level = { ...raw, entities }
-    const want = entities
-      .filter((e) => e.type === 'game-ball' && e.data?.links?.length)
-      .reduce((a, e) => a + e.data.links.length, 0) / 2
+    // Считаем РАЗЛИЧНЫЕ пары, а не перечисленные имена.
+    //
+    // Связь между двумя шарами одна, а назвать её можно дважды: в `RoadBlocks`
+    // пара `b113`–`b115` перечислена у каждого из них по два раза, и счёт по
+    // именам обещал двенадцать связей там, где их и в исходнике одиннадцать.
+    // Уровень числился недособранным, хотя собирался целиком.
+    const pairs = new Set()
+
+    for (const e of entities) {
+      if (e.type !== 'game-ball') continue
+
+      for (const other of e.data?.links || []) {
+        pairs.add([e.id, other].sort().join('\u0000'))
+      }
+    }
+
+    const want = pairs.size
 
     const t0 = performance.now()
 
@@ -116,8 +132,41 @@ const report = await page.evaluate(async ({ email, seconds }) => {
       w.step(1 / 60)
       if (atOnce) { out.lostAtOnce += atOnce; out.lostLevels.push(`${raw.name} (${atOnce})`) }
 
-      const built = w.physics.links.length
+      // Судьба ИМЕННО ТЕХ связей, с которыми уровень начался.
+      //
+      // Считать их итоговое число нельзя: к постройке сходятся свободные шары,
+      // лезут на неё и достраивают взамен утраченного. Счётчик видит прежнее
+      // число и молчит, а половины исходной постройки уже нет. Так и вышло с
+      // `RedCarpet`: без единого гостя он терял десять связей из двадцати, а в
+      // полном прогоне числился устоявшим.
+      const born = new Set(w.physics.links)
+      const built = born.size
+
+      // Спящие обязаны спать там, где их поставили. Смотрим за теми, кому это
+      // велено: уехавший, не проснувшись, — это не игра, а потеря.
+      //
+      // Мера нужна на весь набор, а не на один уровень: гроздь спящих балунов
+      // уплывает к потолку медленно и поодиночке, и в отдельном уровне это
+      // выглядит мелочью. Когда я это мерил, из 142 спящих такого рода
+      // уезжали 113, а самый резвый уплывал на тысячу пикселей.
+      const held = new Map()
+
+      for (const i of w.instances) {
+        if (i.rt?.asleep && i.data?.sleepHold === 'place') held.set(i.id, { x: i.rt.p.x, y: i.rt.p.y })
+      }
+
       for (let i = 0; i < 60 * seconds; i++) w.step(1 / 60)
+
+      let strayed = 0
+
+      for (const i of w.instances) {
+        const was = held.get(i.id)
+        if (!was || !i.rt?.asleep) continue
+        if (Math.hypot(i.rt.p.x - was.x, i.rt.p.y - was.y) > 8) strayed++
+      }
+
+      out.sleepers += held.size
+      if (strayed) out.strayed.push(`${raw.name} (${strayed} из ${held.size})`)
 
       const finite = w.instances.every((i) => {
         const pts = i.rt?.verts || (i.rt?.p ? [i.rt.p] : [])
@@ -126,10 +175,13 @@ const report = await page.evaluate(async ({ email, seconds }) => {
       if (finite) out.alive++
 
       if (want) {
+        let alive = 0
+        for (const l of born) if (!l.removed) alive++
+
         out.withStruct++
         if (built < want) out.broke.push(`${raw.name} (собрано ${built} из ${want})`)
-        else if (w.physics.links.length >= want * 0.8) out.held++
-        else out.weak.push(`${raw.name} (${w.physics.links.length} из ${built})`)
+        else if (alive >= want * 0.8) out.held++
+        else out.weak.push(`${raw.name} (осталось ${alive} из ${built})`)
       }
     } catch (e) {
       out.failed.push(`${raw.name}: ${String(e.message).slice(0, 90)}`)
@@ -158,6 +210,7 @@ console.log(`с готовой постройкой: ${report.withStruct} | ус
 console.log(`осыпалась за прогон: ${report.weak.length}${list(report.weak)}`)
 console.log(`собралась не полностью: ${report.broke.length}${list(report.broke)}`)
 console.log(`шаров погибло на первом тике: ${report.lostAtOnce}${list(report.lostLevels)}`)
+console.log(`спящих на месте: ${report.sleepers} | уехало не проснувшись: ${report.strayed.length}${list(report.strayed)}`)
 console.log(`ссылок на файлы: ${report.pictures} | мимо медиа: ${report.blankSrc}`)
 console.log(`не разрешились ассеты: ${report.unresolved.length}${list(report.unresolved)}`)
 console.log(`упали при сборке: ${report.failed.length}${list(report.failed)}`)

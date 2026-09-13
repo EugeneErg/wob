@@ -97,10 +97,47 @@ function nested(data, assets, depth = 0) {
   return walk(data)
 }
 
+/**
+ * Всё, что лежит внутри участника ассета, вглубь на любое число слоёв.
+ *
+ * @param {Array} parts сущности ассета
+ * @param {string} rootId имя участника, чьё нутро берём
+ */
+function descendants(parts, rootId, placed) {
+  const mine = new Set([rootId])
+  const out = []
+
+  // Ассет писан сверху вниз, поэтому одного прохода хватает: родитель всегда
+  // встречается раньше своих детей.
+  for (const p of parts) {
+    if (p.id === rootId || !p.parent || !mine.has(p.parent)) continue
+
+    // Часть, которую автор поставил сам, второй раз не приходит — и её нутро
+    // тоже. Так различаются два разных ассета: группа, где части ставят по
+    // отдельности (мотор и рука), и целое, у которого нутро не ставят вовсе
+    // (шар с начинкой, следом и вспышкой).
+    if (placed.has(p.id)) continue
+
+    mine.add(p.id)
+    out.push(p)
+  }
+
+  return out
+}
+
 export function resolveAssets(entities, assets, depth = 0) {
   const byId = new Map((assets || []).map((a) => [a.id, a]))
   const out = []
   const missing = []
+
+  // Кого автор назвал сам — по ассетам.
+  const named = new Map()
+
+  for (const e of entities || []) {
+    if (!e.asset || !e.member) continue
+    if (!named.has(e.asset)) named.set(e.asset, new Set())
+    named.get(e.asset).add(e.member)
+  }
 
   for (const e of entities || []) {
     if (!e.asset) { out.push(e); continue }
@@ -122,6 +159,24 @@ export function resolveAssets(entities, assets, depth = 0) {
       type: from.type,
       data: nested({ ...copy(from.data), ...copy(e.data || {}) }, assets, depth),
     })
+
+    // Вместе с самим участником приходит и всё, что у него внутри: рождение с
+    // начинкой, след гибели, вспышка. Без этого ассет отдавал одно тело, а
+    // остальное оставалось лежать в ассете и не участвовало ни в чём — шар
+    // лопался пустым, погибал без следа и взрывался беззвучно.
+    //
+    // Имена внутренностей — от размещения, потому что размещений много, а
+    // ассет один: два одинаковых шара в уровне не должны спорить за одно имя.
+    const inside = descendants(parts, from.id, named.get(e.asset) || new Set())
+
+    for (const kid of inside) {
+      out.push({
+        ...kid,
+        id: `${e.id}~${kid.id}`,
+        parent: kid.parent === from.id ? e.id : `${e.id}~${kid.parent}`,
+        data: nested(copy(kid.data), assets, depth),
+      })
+    }
   }
 
   return { entities: out, missing }

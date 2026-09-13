@@ -82,8 +82,8 @@ check('шар жив и ведёт себя обычно', balls().length === 1 
 console.log('\n=== заданная длина покоя не трогает готовое ===')
 
 w = world([
-  { id: 'a', type: 'game-ball', data: { ...D, x: 400, y: 400, links: ['b'], linkRest: 60 } },
-  { id: 'b', type: 'game-ball', data: { ...D, x: 580, y: 400, links: ['a'], linkRest: 60 } },
+  { id: 'a', type: 'game-ball', data: { ...D, x: 400, y: 400, links: ['b'], linkMin: 60, linkMax: 60 } },
+  { id: 'b', type: 'game-ball', data: { ...D, x: 580, y: 400, links: ['a'], linkMin: 60, linkMax: 60 } },
 ])
 for (let i = 0; i < 120; i++) w.step(1 / 60)
 const p = balls().map((i) => i.rt.p)

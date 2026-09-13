@@ -118,16 +118,17 @@ equal('со слабым пределом связь рвётся', hang(500), 0
 equal('с высоким — держит', hang(1e9), 1)
 
 // --- 3b. длина покоя связи ----------------------------------------------------
-// Ноль означает «сколько получилось»: связь запоминает расстояние, на котором
-// шары оказались при сцепке. Заданная длина стягивает их к ней — и конструкция
-// сама подбирается в сетку, вместо того чтобы остаться такой, какой её накидали.
+// Длина покоя новой связи прижимается к отрезку [linkMin, linkMax]. Короткая
+// связь распирает шары до нижнего края, длинная стягивает к верхнему, а между
+// ними держит ту длину, какая вышла. Так описано в чужом формате: `minlen` —
+// «не короче», `shrinklen` — «к этой длине стягивается».
 console.log('\n=== длина покоя ===')
 
 // Меряем путь ИГРОКА: он берёт свободный шар и роняет его у опоры. Заранее
 // объявленные связи сюда не годятся — у них правило своё, и проверяет его
 // prelinks.mjs.
-function dropAt(rest, at) {
-  const opts = { ...def.defaults(), linkRest: rest, minLinks: 1, maxLinks: 1, range: 400 }
+function dropAt(lo, hi, at) {
+  const opts = { ...def.defaults(), linkMin: lo, linkMax: hi, minLinks: 1, maxLinks: 1, range: 400 }
   const w = new World({
     width: 1600, height: 900, gravity: { x: 0, y: 0 },
     entities: [
@@ -145,11 +146,28 @@ function dropAt(rest, at) {
   return { gap: +Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y).toFixed(1), links: w.physics.links.length }
 }
 
-const loose = dropAt(0, { x: 620, y: 400 })
-const snug = dropAt(90, { x: 620, y: 400 })
-equal('связь построена в обоих случаях', `${loose.links}/${snug.links}`, '1/1')
-near('без длины покоя связь держит то расстояние, на котором её сцепили', loose.gap, 220, 12)
-near('с длиной покоя шар подтягивается к ней', snug.gap, 90, 12)
+const loose = dropAt(0, 0, { x: 620, y: 400 })
+const snug = dropAt(90, 90, { x: 620, y: 400 })
+const shrunk = dropAt(100, 140, { x: 620, y: 400 })
+const inRange = dropAt(100, 260, { x: 620, y: 400 })
+const pushed = dropAt(300, 0, { x: 620, y: 400 })
+equal('связь построена во всех случаях', `${loose.links}/${snug.links}/${shrunk.links}/${inRange.links}/${pushed.links}`, '1/1/1/1/1')
+near('без пределов связь держит то расстояние, на котором её сцепили', loose.gap, 220, 12)
+near('с равными пределами шар подтягивается ровно к ним', snug.gap, 90, 12)
+near('длинная связь стягивается к верхнему пределу', shrunk.gap, 140, 12)
+near('между пределами длина остаётся той, какая вышла', inRange.gap, 220, 12)
+near('короткая распирает до нижнего', pushed.gap, 300, 12)
+
+// Жёсткость: у короткой — linkSpring, у построенной на всю дальность —
+// linkSpringFar, между ними по прямой.
+{
+  const { linkShape } = await import('../src/entities/game-ball/index.js')
+  const d0 = { ...def.defaults(), linkMin: 100, range: 200, linkSpring: 1600, linkSpringFar: 800 }
+  equal('жёсткость короткой связи', linkShape(80, d0).spring, 1600)
+  equal('на полпути — посередине', linkShape(150, d0).spring, 1200)
+  equal('на всю дальность — дальняя', linkShape(200, d0).spring, 800)
+  equal('без дальней жёсткость постоянна', linkShape(200, { ...d0, linkSpringFar: 0 }).spring, 1600)
+}
 
 // --- 3c. будильщик ------------------------------------------------------------
 console.log('\n=== пробуждение спящих ===')
@@ -240,7 +258,7 @@ equal('жёсткость по умолчанию', d.linkSpring, 1600)
 equal('гашение по умолчанию', d.linkDamping, 0.9)
 equal('предел разрыва по умолчанию', d.linkBreak, 26000)
 equal('связь по умолчанию — пружина', d.linkRope, false)
-equal('и без заданной длины покоя', d.linkRest, 0)
+equal('и без пределов длины покоя', `${d.linkMin}/${d.linkMax}`, '0/0')
 equal('сила ходьбы по умолчанию', d.walkForce, 1400)
 equal('скорость лазания равна скорости ходьбы', d.climbSpeed, d.speed)
 

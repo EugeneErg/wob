@@ -46,7 +46,7 @@
 import { clamp, ringsOf, bboxOfRings } from './geom.js'
 import { EdgeIndex, EDGES_MIN } from './grid.js'
 import { GravityField } from './field.js'
-import { ParticleStore, Point, F_PINNED, F_WORLD, F_POINTS, F_FLUID } from './particles.js'
+import { ParticleStore, Point, F_PINNED, F_WORLD, F_POINTS, F_FLUID, F_HITS_BUILT, F_BUILT_HITS } from './particles.js'
 import { DistanceConstraints } from './constraints/distance.js'
 import { ShapeMatching } from './constraints/shape.js'
 import { Contacts } from './constraints/contact.js'
@@ -249,6 +249,10 @@ export class Physics {
     if (o.collision?.world === false) f &= ~F_WORLD
     if (o.collision?.points === false) f &= ~F_POINTS
     if (o.collision?.fluid === false) f &= ~F_FLUID
+    // Новые биты по умолчанию сняты: точка, про которую ничего не сказано,
+    // ведёт себя ровно как раньше.
+    if (o.collision?.withBuilt) f |= F_HITS_BUILT
+    if (o.collision?.builtWithBuilt) f |= F_BUILT_HITS
     if (o.pinned) f |= F_PINNED
     s.flags[i] = f
     if (o.pinned) s.w[i] = 0
@@ -435,6 +439,23 @@ export class Physics {
       // Липкая поверхность: держит коснувшееся сама, даже если само оно не
       // липкое. В чужом формате это тег «kindasticky» у геометрии.
       sticky: o.sticky ?? 0,
+      // Твёрдость. Нетвёрдая поверхность ничего не толкает и ни на что не
+      // опирается, но всё остальное в ней работает: губит, отцепляет, лопает.
+      // Так в чужом наборе сделаны датчики — «зона гибели», «зона
+      // отцепления», «область, где кончается уровень»: у девяти уровней из
+      // сорока семи они есть, и сделанные твёрдыми, они становились стенами
+      // посреди прохода.
+      solid: o.solid !== false,
+      // Сталкиваются ли с ней тела. Шары — всегда. Нужна там, где механизм
+      // заходит в неподвижную геометрию: голова сидит на шее, рука в гнезде,
+      // вращающаяся планка проходит сквозь стенки. Твёрдая для тел, такая
+      // поверхность заклинивает механизм насмерть.
+      bodies: o.bodies !== false,
+      // Мешает ли связи пройти сквозь себя. В исходнике это настройка уровня,
+      // и у трёх четвертей уровней строить сквозь стены можно; у нас это
+      // свойство поверхности, потому что так выражается больше: сквозь тонкую
+      // полку строить можно, сквозь стену — нет.
+      blocksLinks: o.blocksLinks !== false,
       owner: o.owner || null,
       group: o.group || o.owner || null,
       removed: false,

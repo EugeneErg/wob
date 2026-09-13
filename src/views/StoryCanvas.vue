@@ -1142,6 +1142,7 @@ async function newLevel({ title, ...extra }) {
 // А вот при броске на карту место уже выбрано, и спросить есть о чём.
 const dropping = ref(null)
 const nodeSlots = [
+  { key: 'note', label: 'Line under the name', cta: 'What waits there', kind: 'text' },
   { key: 'image', label: 'Picture on the map', cta: 'Choose a picture', kind: 'image' },
   { key: 'outro', label: 'Film after the win', cta: 'Choose a video', kind: 'video' },
 ]

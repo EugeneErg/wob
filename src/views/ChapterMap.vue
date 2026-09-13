@@ -122,7 +122,10 @@
           @dblclick.stop="mode === 'edit' && $emit('edit', n.levelId)"
         >
           <span class="dot" />
-          <span class="cap">{{ capOf(n) }}<span v-if="isEnding(n)" class="fin">финал</span></span>
+          <span class="cap">
+            {{ capOf(n) }}<span v-if="isEnding(n)" class="fin">финал</span>
+            <span v-if="n.note" class="note">{{ n.note }}</span>
+          </span>
         </button>
 
         <!--
@@ -282,7 +285,7 @@
     name-label="Name on the map"
     placeholder="What the player sees here"
     :slots="nodeSlots"
-    :initial="{ title: editing.name || '', image: editing.image || '', outro: editing.outro || '' }"
+    :initial="{ title: editing.name || '', note: editing.note || '', image: editing.image || '', outro: editing.outro || '' }"
     cta="Save"
     @close="editing = null"
     @create="applyNode"
@@ -387,6 +390,7 @@ function applyNode({ title, ...extra }) {
   if (!n) return
 
   n.name = title
+  n.note = extra.note || ''
   n.image = extra.image || ''
   n.outro = extra.outro || ''
   lib.save()
@@ -625,6 +629,14 @@ function onUp() {
     // away in one tap. Otherwise open the menu: play through or speedrun this
     // level, plus the recordings.
     if (props.speedrun) { emit('play', d.n.levelId, false); return }
+
+    // Короткое нажатие ведёт прямо в уровень, долгое — открывает меню. Так и
+    // обещает подсказка под картой, и так был задуман признак `long`: он
+    // заводился по времени, но не читался нигде, и оттого любое нажатие
+    // открывало меню. Играть — частый случай; разбор записей и спидран —
+    // редкий, и им место за долгим нажатием.
+    if (!d.long) { emit('play', d.n.levelId, false); return }
+
     // sel — имя ТОЧКИ, а не уровня: один уровень может стоять в нескольких
     // местах, и выделять его целиком значило бы выделять сразу все.
     sel.value = sel.value === d.n.id ? null : d.n.id
@@ -756,7 +768,17 @@ async function settle(send, undo) {
 // Картинка стоит на точке карты, а ролик играет после победы — оба спрашиваются
 // здесь, а не ищутся потом в настройках уровня.
 const opening = ref(false)
+// Набор граф у точки и у нового уровня один и тот же: и там и там спрашивается
+// то, что игрок увидит на карте. Раньше у точки его не было вовсе — правка
+// точки предлагала одно название, — и подпись с картинкой было негде задать.
+const nodeSlots = [
+  { key: 'note', label: 'Line under the name', cta: 'What waits there', kind: 'text' },
+  { key: 'image', label: 'Picture on the map', cta: 'Choose a picture', kind: 'image' },
+  { key: 'outro', label: 'Film after the win', cta: 'Choose a video', kind: 'video' },
+]
+
 const levelSlots = [
+  { key: 'note', label: 'Line under the name', cta: 'What waits there', kind: 'text' },
   { key: 'image', label: 'Picture on the map', cta: 'Choose a picture', kind: 'image' },
   { key: 'outro', label: 'Film after the win', cta: 'Choose a video', kind: 'video' },
 ]
@@ -778,7 +800,7 @@ async function addLevel({ title, ...extra }) {
 
   // Картинка и ролик принадлежат точке, и уезжают правкой самой точки.
   const node = (ch.value.nodes || []).find((n) => n.levelId === l.id)
-  if (node && (extra.image || extra.outro)) {
+  if (node && (extra.note || extra.image || extra.outro)) {
     Object.assign(node, extra)
     lib.save()
     if (session.status === 'signed-in') describeNode(storyId.value, ch.value.id, node)
@@ -935,6 +957,9 @@ const endings = computed(() => (tick.value, ch.value ? names(endingNodes(ch.valu
   padding: 2px 8px; border-radius: 999px; white-space: nowrap;
 }
 .node.locked .cap { color: var(--muted); }
+/* Подпись — вторая строка под названием: тише названия и своим кеглем, иначе
+   на карте два голоса спорят за внимание. */
+.cap .note { display: block; font-size: 11px; color: var(--muted); }
 .empty {
   position: absolute; inset: 0; display: grid; place-items: center;
   margin: 0; color: var(--muted); font-size: 14px;

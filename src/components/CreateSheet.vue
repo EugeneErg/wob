@@ -10,7 +10,8 @@
 
       <label v-for="slot in slots" :key="slot.key" class="field">
         <span>{{ slot.label }}</span>
-        <div class="pick">
+        <input v-if="slot.kind === 'text'" v-model="draft[slot.key]" :placeholder="slot.cta" />
+        <div v-else class="pick">
           <span class="swatch" :class="{ film: slot.kind === 'video' }" :style="swatch(slot)" />
           <button type="button" class="btn small" :disabled="!!busy" @click="upload(slot)">
             {{ busy === slot.key ? 'Uploading…' : (draft[slot.key] ? 'Replace' : slot.cta) }}
@@ -57,7 +58,10 @@ const props = defineProps({
   nameLabel: { type: String, default: 'Title' },
   placeholder: { type: String, default: '' },
 
-  // { key, label, cta, kind: 'image' | 'video' }
+  // { key, label, cta, kind: 'image' | 'video' | 'text' }
+  //
+  // Текстовая графа — такая же графа формы, как и выбор файла: спрашивается
+  // здесь же и сразу, чтобы не оставлять её «на потом», как картинку.
   slots: { type: Array, default: () => [] },
 
   /*

@@ -3,6 +3,7 @@
 import '../src/entities/index.js'
 import { Physics } from '../src/core/solver.js'
 import { World } from '../src/core/world.js'
+import { getEntity } from '../src/core/registry.js'
 
 const r2 = (v) => Math.round(v * 100) / 100
 const r1 = (v) => Math.round(v * 10) / 10
@@ -155,4 +156,42 @@ const r1 = (v) => Math.round(v * 10) / 10
   const moved = balls.map((p, i) => r2(Math.abs(((ang(p) - a0[i] + Math.PI * 3) % (Math.PI * 2)) - Math.PI)))
   console.log('через ещё 6 с высота: ' + balls.map((p) => r1(Math.hypot(p.x - 800, p.y - 450))).join(', ') + ' px — с планеты никто не упал')
   console.log('прошли по дуге, рад: ' + moved.join(', ') + ' — ходят вбок относительно своего низа')
+}
+
+// --- сила в середине -----------------------------------------------------------
+// У однородного тела в середине тяги нет: шаровой слой не притягивает то, что
+// внутри него. Автор уровня, однако, рисует не тело, а силу, и вправе поставить
+// в середине что угодно — например сделать поле, убывающее наружу, какого у
+// настоящего тела не бывает. Нулевая середина оставляет прежнее поведение в
+// точности, поэтому старые уровни не сдвигаются.
+{
+  console.log('\n=== сила в середине ===')
+
+  const probe = (data, at) => {
+    const w = new World({
+      width: 4000, height: 4000, gravity: { x: 0, y: 0 },
+      entities: [{ id: 'gw', type: 'gravity-well', data: { ...getEntity('gravity-well').defaults(), x: 2000, y: 2000, solid: false, ...data } }],
+    })
+    const g = w.instances[0].ctx.gravityAt(2000 + at, 2000)
+    return r1(Math.hypot(g.x, g.y))
+  }
+
+  // Меряем чуть в стороне от самой середины: там не задана СТОРОНА, в которую
+  // тянет, и сила выходит нулевой при любой величине — как у полюса на глобусе,
+  // где нет ни севера, ни юга.
+  const body = { pull: 1200, radius: 1000, range: 0 }
+  console.log('тело без середины: ' + [10, 250, 500, 1000].map((r) => `${r}→${probe(body, r)}`).join(', ')
+    + ' — от нуля к поверхности по прямой, как у настоящего тела')
+
+  const drawn = { pull: 600, core: 1200, radius: 1000, range: 0 }
+  console.log('нарисованное поле:  ' + [10, 250, 500, 1000].map((r) => `${r}→${probe(drawn, r)}`).join(', ')
+    + ' — убывает наружу, и в середине стоит ровно то, что задано')
+
+  const flat = { pull: 900, core: 900, radius: 1000, range: 0 }
+  console.log('ровное поле:        ' + [10, 500, 1000].map((r) => `${r}→${probe(flat, r)}`).join(', ')
+    + ' — равные концы дают одинаковую силу везде внутри')
+
+  console.log('снаружи тела закон прежний: '
+    + [1000, 2000, 4000].map((r) => `${r}→${probe(drawn, r)}`).join(', ')
+    + ' — обратные квадраты от поверхности, середина на это не влияет')
 }

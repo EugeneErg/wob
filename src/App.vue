@@ -45,6 +45,7 @@
     v-else-if="at === 'game'"
     :key="levelId + ':' + attempt" :level="current"
     :speedrun="speedrun" :sr-scope="srScope" :chained="!!chain" :release-id="releaseId"
+    :film="filmOf(levelId)"
     @back="at = 'map'" @result="onSegment"
   />
 
@@ -527,6 +528,23 @@ function play(id, speedrun = false) {
 // доски истории — на доску. Возврат «всегда на карту» уводил бы автора, который
 // нажал плюс в панели, на экран, где он не был.
 const cameFrom = ref('map')
+
+// Ролик после победы принадлежит ТОЧКЕ на карте, а не уровню: один и тот же
+// уровень, встреченный дважды, — два разных места в истории, и кончиться они
+// могут по-разному.
+function filmOf(id) {
+  // У выпуска своя копия глав: игрок смотрит ролик того выпуска, в который
+  // играет, а не тот, что автор поставил на карту сегодня.
+  const chs = rel.value ? rel.value.chapters : chaptersOf(storyId.value)
+
+  for (const ch of chs || []) {
+    const node = (ch.nodes || []).find((n) => n.levelId === id)
+
+    if (node?.outro) return node.outro
+  }
+
+  return ''
+}
 
 function editLevel(id) {
   cameFrom.value = at.value === 'chapters' ? 'chapters' : 'map'

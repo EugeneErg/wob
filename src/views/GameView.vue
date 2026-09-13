@@ -171,8 +171,27 @@
       </div>
     </transition>
 
+    <!--
+      Ролик после победы.
+
+      Собирает показ сам клиент: в присланном файле нет ничего исполняемого, и
+      это не придирка к чистоте — носители мы отдаём со своего домена, а
+      заставка приезжает в чужом пакете. Поверх всего и без рамки: победа кончилась,
+      дальше история, а не разбор попытки.
+
+      Пропустить можно в любой миг щелчком или Esc. Это не уступка нетерпению:
+      ролик в конце главы идёт минуту с лишним, и второй раз его смотреть
+      никто не обязан.
+    -->
     <transition name="pop">
-      <div v-if="won && !paused" class="panel">
+      <div v-if="showingFilm" class="film" @click="endFilm">
+        <div ref="filmBox" class="film-box"></div>
+        <button class="btn small skip" @click.stop="endFilm">Skip</button>
+      </div>
+    </transition>
+
+    <transition name="pop">
+      <div v-if="won && !paused && !showingFilm" class="panel">
         <p class="eyebrow">{{ mode === 'replay' ? 'Replay finished' : 'Level complete' }}</p>
         <h2>{{ playLevel.name }}</h2>
         <p v-if="outdated" class="stale">{{ outdated }}</p>
@@ -194,10 +213,11 @@
 </template>
 
 <script setup>
-import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, shallowRef, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import RateLevel from '../components/RateLevel.vue'
 import { CATEGORY, SCOPE, submitRun } from '../core/records.js'
 import { resolveLevel } from '../core/assets.js'
+import { playFilm } from '../core/film.js'
 import { session } from '../core/session.js'
 import { RULES_VERSION } from '../core/releases.js'
 import WorldCanvas from '../components/WorldCanvas.vue'
@@ -222,6 +242,8 @@ const props = defineProps({
   // Within a chain it neither saves its own attempt nor marks overall progress
   // — whoever is running the chain does that when the visit ends.
   chained: { type: Boolean, default: false },
+  // Ролик после победы: ссылка на носитель, поставленная точке на карте.
+  film: { type: String, default: '' },
   // where the speedrun began — ends up in the debug dump
   srScope: { type: String, default: null },
 })
@@ -374,9 +396,44 @@ watch(collected, (n) => {
   if (n >= playLevel.value.goal) reached.value = true
 })
 
+// Ролик показывается один раз за победу: вернулся «Ещё раз» — начинается
+// заново, и показывать конец главы снова незачем.
+const showingFilm = ref(false)
+const filmSeen = ref(false)
+
+const filmBox = ref(null)
+let stopFilm = null
+
+async function startFilm() {
+  if (!props.film || filmSeen.value || props.mode !== 'play') return
+  filmSeen.value = true
+
+  let text
+  try {
+    text = await (await fetch(props.film, { credentials: 'same-origin' })).text()
+  } catch {
+    // Не доехала — не беда: победа уже случилась, и показывать карточку
+    // молча лучше, чем застрять на пустом чёрном поле.
+    return
+  }
+
+  showingFilm.value = true
+  await nextTick()
+  if (filmBox.value) stopFilm = playFilm(filmBox.value, text)
+}
+
+function endFilm() {
+  if (stopFilm) { stopFilm(); stopFilm = null }
+  showingFilm.value = false
+}
+
+// Ушли с экрана, не досмотрев: звук обязан замолчать вместе с картинкой.
+onBeforeUnmount(endFilm)
+
 async function finishNow() {
   if (won.value || props.mode !== 'play') return
   won.value = true
+  startFilm()
   canvas.value?.finish()
   // Only ordinary play writes overall progress. In a speedrun past
   // achievements do not count: what is open is exactly what this attempt has
@@ -516,6 +573,9 @@ async function leave() {
 }
 
 function onKey(e) {
+  // Пока идёт ролик, Esc закрывает его, а не ставит игру на паузу: на паузу
+  // ставить уже нечего, уровень пройден.
+  if (e.key === 'Escape' && showingFilm.value) { e.preventDefault(); endFilm(); return }
   if (e.key === 'Escape') { e.preventDefault(); togglePause(); return }
   if (e.key === 'F9') { e.preventDefault(); shot(); return }
   if (e.key === 'F10') { e.preventDefault(); dump(); return }
@@ -590,6 +650,14 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onHidden)
   background: rgba(11, 16, 20, 0.9); border: 1px solid #8c5a2c; color: #ffd9a0;
   border-radius: 10px; padding: 8px 14px; font-size: 13px;
 }
+.film {
+  position: absolute; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: #000;
+}
+.film-box { width: 100%; height: 100%; display: grid; place-items: center; }
+.film-box :deep(svg) { width: 100%; height: 100%; }
+.film .skip { position: absolute; right: 16px; bottom: 16px; }
+
 .panel {
   position: absolute; inset: auto 0 0 0; margin: auto; bottom: 12%;
   width: max-content; text-align: center;

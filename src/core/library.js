@@ -302,7 +302,7 @@ export function createLevel(chapterId, { id, nodeId }, name = 'New level', extra
     const node = {
       id: nodeId, levelId: l.id,
       x: 12 + (n % 6) * 14, y: 25 + Math.floor(n / 6) * 22,
-      next: [], name: extra.name || '', image: extra.image || '', outro: extra.outro || '',
+      next: [], name: extra.name || '', note: extra.note || '', image: extra.image || '', outro: extra.outro || '',
     }
     if (n > 0) ch.nodes[n - 1].next.push(node.id)
     ch.nodes.push(node)
@@ -435,6 +435,7 @@ export function pinLevel(chapterId, levelId, nodeId, at = {}) {
     y: at.y ?? 25 + Math.floor(n / 6) * 22,
     next: [],
     name: at.name || '',
+    note: at.note || '',
     image: at.image || '',
     outro: at.outro || '',
   }
@@ -492,7 +493,7 @@ export function copyLevel(chapterId, levelId, { id, nodeId }) {
   lib.levels.push(copy)
   const ch = chapter(chapterId)
   const node = ch?.nodes.find((n) => n.levelId === levelId)
-  ch?.nodes.push({ id: nodeId, levelId: copy.id, x: Math.min(92, (node?.x ?? 20) + 8), y: Math.min(90, (node?.y ?? 20) + 8), next: [], outro: '' })
+  ch?.nodes.push({ id: nodeId, levelId: copy.id, x: Math.min(92, (node?.x ?? 20) + 8), y: Math.min(90, (node?.y ?? 20) + 8), next: [], note: '', outro: '' })
   save()
   return copy
 }
