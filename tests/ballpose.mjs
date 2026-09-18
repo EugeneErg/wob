@@ -360,15 +360,44 @@ const drawn = withLinks({ linkSrc: LNK, linkWidth: 0.5 })
 const strand = drawn.find((s) => s.k === 'image')
 check('с картинкой рисуется растр', !!strand)
 check('и линий связи больше нет', !drawn.some((s) => s.k === 'line'))
-near('растр длиной ровно в связь', strand.w, 100, 1e-9)
-near('толщина считается от размера шара', strand.h, 0.5 * 13 * 2, 1e-9)
+
+// Связка нарисована СТОЯ: тяж идёт по высоте картинки. В наборе это так у всех
+// двадцати трёх связок и ни у одной иначе. Раньше здесь ждали обратного —
+// и ждали зря: растянутая поперёк, она давала бабочку с остриями вместо тяжа.
+near('длина связи — это ВЫСОТА растра', strand.h, 100, 1e-9)
+near('толщина — ширина, и считается от размера шара', strand.w, 0.5 * 13 * 2, 1e-9)
 near('середина растра — середина связи', strand.x + strand.w / 2, 150, 1e-9)
-equal('вдоль связи поворота нет', strand.rot, 0)
+near('и по второй оси тоже', strand.y + strand.h / 2, 100, 1e-9)
+equal('стоячая картинка довёрнута на прямой угол', strand.rot, -90)
+
+// Куда легла длинная сторона — вот что важно на самом деле. Какая сторона
+// картинки длинная, это соглашение и его можно менять; а то, что она легла
+// ровно на связь, менять нельзя. Поэтому проверяем концы, а не углы.
+const longEnds = (s) => {
+  const cx = s.x + s.w / 2, cy = s.y + s.h / 2
+  const t = s.rot * Math.PI / 180
+  // поворот в svg: (x,y) → (x·cos − y·sin, x·sin + y·cos); берём точку (0, h/2)
+  const ex = -Math.sin(t) * s.h / 2, ey = Math.cos(t) * s.h / 2
+  return [{ x: cx + ex, y: cy + ey }, { x: cx - ex, y: cy - ey }]
+}
+const onLink = (s, l) => {
+  const [p, q] = longEnds(s)
+  const fits = (u, v) => Math.hypot(u.x - v.x, u.y - v.y) < 1e-6
+  return (fits(p, l.a) && fits(q, l.b)) || (fits(p, l.b) && fits(q, l.a))
+}
+check('длинная сторона растра легла ровно на концы связи', onLink(strand, link))
 
 const up = { a: { x: 100, y: 100 }, b: { x: 100, y: 0 }, tension: 0, breakForce: 1 }
 const vert = def.shapes({ ...B, x: 100, y: 100, linkSrc: LNK }, { ...rtFree, links: [up] }, null)
   .find((s) => s.k === 'image')
-near('вертикальная связь повёрнута на прямой угол', Math.abs(vert.rot), 90, 1e-9)
+near('вертикальная связь длиной в саму себя', vert.h, 100, 1e-9)
+check('и она тоже легла на свои концы', onLink(vert, up))
+
+const slant = { a: { x: 100, y: 100 }, b: { x: 180, y: 40 }, tension: 0, breakForce: 1 }
+const diag = def.shapes({ ...B, x: 100, y: 100, linkSrc: LNK }, { ...rtFree, links: [slant] }, null)
+  .find((s) => s.k === 'image')
+near('косая связь длиной в саму себя', diag.h, 100, 1e-9)
+check('и косая легла на свои концы', onLink(diag, slant))
 
 const wprops = def.editor.props(B).map((f) => f.key)
 for (const k of ['linkSrc', 'linkWidth', 'linkColor']) check(`${k} открыт автору`, wprops.includes(k))

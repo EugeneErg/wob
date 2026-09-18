@@ -1,9 +1,16 @@
 <template>
   <p v-if="loadingStory" class="loading">Loading…</p>
 
+  <!--
+    Один экран на все беды загрузки — истории, уровня, сохранения. Заголовок у
+    него был жёсткий, «не удалось загрузить историю», и врал всякий раз, когда
+    беда была не с историей: сообщение о сорвавшемся уровне приходило под
+    чужим именем. Теперь текст приходит целиком оттуда, где беда случилась, —
+    там о ней и известно.
+  -->
   <div v-else-if="storyError" class="loading">
-    <p>Could not load that story: {{ storyError }}</p>
-    <button class="btn" @click="storyError = null">Back</button>
+    <p>{{ storyError }}</p>
+    <button class="btn" @click="storyError = null">Назад</button>
   </div>
 
   <MainMenu v-else-if="at === 'menu'" @go="go" @resume="resume" />
@@ -30,6 +37,11 @@
     v-else-if="at === 'chapters' && mode === 'edit'"
     :story-id="storyId"
     @back="leaveStory" @open="openChapter" @edit="editLevel"
+  />
+  <StoryView
+    v-else-if="at === 'chapters' && mode === 'play'"
+    :story-id="storyId" :run="chain"
+    @back="leaveStory" @open="openChapter"
   />
   <ChapterMap
     v-else-if="at === 'map'"
@@ -94,6 +106,7 @@ import ChapterMap from './views/ChapterMap.vue'
 import GameView from './views/GameView.vue'
 import EditorView from './views/EditorView.vue'
 import RunsView from './views/RunsView.vue'
+import StoryView from './views/StoryView.vue'
 import SaveState from './components/SaveState.vue'
 import {
   level as getLevel, chapter as getChapter,
@@ -107,7 +120,7 @@ import { levelHash, release, levelFrom, chapterFrom, releaseOfStory } from './co
 import { saveRun, formatTime, KIND } from './core/replays.js'
 import { remember } from './core/recent.js'
 import { setProgress } from './core/library.js'
-import { loadStory } from './core/catalog.js'
+import { loadLevel, loadStory } from './core/catalog.js'
 import { session } from './core/session.js'
 import { reportProgress } from './core/sync.js'
 import { CATEGORY, SCOPE, submitRun } from './core/records.js'
@@ -251,7 +264,7 @@ async function resume(spot) {
     await loadStory(spot.storyId)
   } catch (e) {
     loadingStory.value = false
-    storyError.value = e.message
+    storyError.value = `Не удалось загрузить историю: ${e.message}`
 
     return
   }
@@ -282,7 +295,7 @@ async function openStory(id, speedrun = false) {
       await loadStory(id)
     } catch (e) {
       loadingStory.value = false
-      storyError.value = e.message
+      storyError.value = `Не удалось загрузить историю: ${e.message}`
 
       return
     }
@@ -396,6 +409,25 @@ const playableRelease = (id) => releaseOfStory(id)?.id || null
  */
 function showStory() {
   if (mode.value === 'edit') { at.value = 'chapters'; return }
+
+  /*
+   * Играть — значит сперва выбрать главу. Спидран истории — не значит.
+   *
+   * Разница не в удобстве, а в том, что означает остановка. В спидране истории
+   * время уже идёт, и пауза на выбор — это отнятые секунды; а выбирать там
+   * нечего, глава берётся та, с которой история начинается. В обычном
+   * прохождении выбор главы и есть то, ради чего экран существует.
+   *
+   * Признака «показывать этот экран» нет: он один на все истории. Как он
+   * выглядит — планетой с островами или рядом кнопок, — решают картинки
+   * автора, а не поле в базе.
+   */
+  if (srScope.value !== 'story' && chaptersOf(storyId.value)?.length) {
+    at.value = 'chapters'
+
+    return
+  }
+
   if (enterActiveChapter()) return
 
   storyError.value = getStory(storyId.value)
@@ -515,7 +547,36 @@ async function abandon() {
 // A level's mode arrives with the choice too, from the menu on its map node.
 // There is no separate screen asking any more: deciding and entering became one
 // action.
-function play(id, speedrun = false) {
+/*
+ * Открыть уровень.
+ *
+ * Содержимое уровня забирается ЗДЕСЬ, а не приезжает вместе с историей: история
+ * везёт имена, размеры и штампы хешей, а сущности — только у того уровня, что
+ * открыли. По набору оригинала это 51 КБ вместо 1858.
+ *
+ * Дождаться обязательно: `lvlOf` берёт уровень из памяти выпуска, и начать игру
+ * с лёгким уровнем значило бы запустить мир без единой сущности. Отсюда и
+ * `await` перед всем остальным.
+ *
+ * Отсчёт попытки заводится ПОСЛЕ загрузки — иначе в него попало бы время
+ * ожидания сети, за которое игрок ничего сделать не мог.
+ */
+async function play(id, speedrun = false) {
+  const releaseId = rel.value?.id || null
+
+  try {
+    await loadLevel(storyId.value, id, releaseId)
+  } catch {
+    // Не дошло — играть нечем. Молчать тут нельзя: игрок нажал и остался на
+    // карте, не понимая, сломалась кнопка или он промахнулся.
+    // Причина бывает двух родов: связь не дошла или уровень приехал пустым.
+    // Разбирать их перед игроком незачем — делать ему в обоих случаях одно и
+    // то же, — но и врать про связь, когда дело в содержимом, не стоит.
+    storyError.value = 'Не удалось открыть уровень. Попробуйте ещё раз.'
+
+    return
+  }
+
   levelId.value = id
   current.value = lvlOf(id)
   attempt.value++

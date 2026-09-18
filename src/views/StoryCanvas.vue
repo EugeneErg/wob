@@ -6,6 +6,13 @@
       <span class="spacer" />
       <span class="scale">{{ Math.round(view.zoom * 100) }}%</span>
       <button class="btn small" @click="fit">Fit</button>
+      <!--
+        Картинка позади глав. Здесь, а не в форме истории: её кладут и тут же
+        двигают, а форма для этого закрывается и открывается заново.
+      -->
+      <button class="btn small pick-backdrop" @click="chooseBackdrop">
+        {{ backdrop ? 'Сменить задник' : 'Задник' }}
+      </button>
       <button class="btn small accent" @click="opening = true">+ Chapter</button>
       <!--
         Выпуск стоит здесь, потому что здесь автор и оказывается, когда история
@@ -101,6 +108,28 @@
     >
       <div class="world" :style="worldStyle">
         <!--
+          Задник: картинка позади глав. Первым, чтобы всё остальное легло на неё.
+
+          Он же показывает автору то, на чём стоят главы: в оригинале острова
+          лежат по ободу планеты, и поставить их туда, не видя планеты, нельзя.
+          Таскается и тянется за угол тем же жестом, что и глава.
+        -->
+        <div
+          v-if="backdrop"
+          class="backdrop"
+          :class="{ sel: sel === BACK }"
+          :style="backdropStyle"
+          @pointerdown.stop="onBackdropDown"
+        >
+          <img :src="backdrop.src" alt="">
+          <span class="grip" title="Потяните, чтобы изменить размер" @pointerdown.stop="startResize($event, BACK)">
+            <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+              <path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" stroke-width="1.4" fill="none" />
+            </svg>
+          </span>
+        </div>
+
+        <!--
           The story node. Everything begins somewhere concrete, and that
           somewhere is a point inside a chapter — so the node names the chapter
           holding it rather than being a chapter itself.
@@ -162,11 +191,24 @@
             dragging: drag?.id === c.id,
             sel: sel === c.id,
             droppable: carrying === 'level',
+            marked: !!c.icon,
           }"
           :style="areaStyle(c)"
           @pointerdown.stop="onAreaDown($event, c)"
           @dblclick.stop="$emit('open', c.id)"
         >
+          <!--
+            Значок главы — тем же силуэтом, каким его увидит игрок.
+
+            Иначе автор ставит главы вслепую: у игрока они картинки со своей
+            формой, а здесь были бы одинаковые прямоугольники, и вопрос «не
+            лезут ли они друг на друга» решался бы только запуском игры.
+
+            Нажатий не ловит — нажатие берёт сама область; и рамку области при
+            этом гасим, чтобы силуэт читался как силуэт.
+          -->
+          <img v-if="c.icon" class="area-icon" :src="c.icon" alt="">
+
           <div class="area-head">
             <span class="area-title">{{ c.title }}</span>
             <span class="area-count">{{ c.nodes.length }}</span>
@@ -248,7 +290,14 @@
       было только войдя внутрь неё, а удалить — вообще нигде: глава, созданная
       по ошибке, оставалась на доске навсегда.
     -->
-    <div v-if="sel && !selPoint" class="ptmenu">
+    <div v-if="sel === BACK" class="ptmenu">
+      <span class="ptmenu-name">Задник истории</span>
+      <button class="btn small" @click="chooseBackdrop">Сменить картинку</button>
+      <button class="btn small danger" @click="dropBackdrop">Убрать задник</button>
+      <button class="btn small" @click="sel = null">Отмена</button>
+    </div>
+
+    <div v-else-if="sel && !selPoint" class="ptmenu">
       <span class="ptmenu-name">{{ chapterOf(sel)?.title }}</span>
       <button class="btn small" @click="editing = chapterOf(sel)">Название и фон</button>
       <button class="btn small danger" @click="removeChapter">Удалить главу</button>
@@ -287,7 +336,10 @@
       name-label="Название главы"
       placeholder="Что здесь происходит"
       :slots="chapterSlots"
-      :initial="{ title: editing.title || '', image: editing.image || '', map: editing.map || '' }"
+      :initial="{
+        title: editing.title || '', image: editing.image || '',
+        map: editing.map || '', icon: editing.icon || '',
+      }"
       cta="Сохранить"
       @close="editing = null"
       @create="applyChapter"
@@ -316,11 +368,15 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import * as lib from '../core/library.js'
 import { coverStyle } from '../core/fileio.js'
+import { pickMedia } from '../core/media.js'
+import { backdropOf } from '../core/board.js'
+import { CHAPTER_SLOTS } from '../core/forms.js'
 import CreateSheet from '../components/CreateSheet.vue'
 const CHAPTER_BOX = lib.CHAPTER_BOX
 import { session } from '../core/session.js'
 import {
-  deleteChapter, describeChapter, linkNodes, moveNode, renameStory, saveChapterMap, unlinkNodes,
+  deleteChapter, describeChapter, linkNodes, moveNode, renameStory, saveBackdrop, saveChapterMap,
+  setChapterIcon, unlinkNodes,
 } from '../core/authoring.js'
 import { makeChapter, makePoint, makeSpareLevel, releaseStory, storyReleases } from '../core/making.js'
 import { drifted } from '../core/releases.js'
@@ -332,7 +388,45 @@ const tick = ref(0)
 const story = computed(() => (tick.value, lib.story(props.storyId)))
 const chapters = computed(() => (tick.value, lib.chaptersOf(props.storyId)))
 
-const box = (c) => c.canvas || { x: 0, y: 0, w: 420, h: 300 }
+const box = (c) => c?.canvas || { x: 0, y: 0, w: 420, h: 300 }
+
+/*
+  Задник истории: картинка позади глав вместе со своим местом.
+
+  Годится только целое — картинка без размеров нарисовалась бы в нулевой
+  прямоугольник, то есть нигде, и автор решил бы, что она не взялась. То же
+  правило действует и у игрока, поэтому оно одно на обоих и живёт в `board.js`.
+*/
+const backdrop = computed(() => (tick.value, backdropOf(story.value)))
+
+const backdropStyle = computed(() => {
+  const b = backdrop.value
+
+  return b ? { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' } : {}
+})
+
+/*
+  Выбрать картинку позади глав — или убрать её.
+
+  Место при первом выборе берётся вокруг того, что уже стоит на доске: автор
+  выбрал картинку и должен её увидеть, а не искать по бескрайней доске.
+*/
+async function chooseBackdrop() {
+  const src = await pickMedia({ kind: 'image' })
+  if (!src) return
+
+  lib.setBackdrop(props.storyId, src)
+  tick.value++
+  persist(BACK)
+}
+
+function dropBackdrop() {
+  lib.setBackdrop(props.storyId, '')
+  sel.value = null
+  tick.value++
+
+  if (session.status === 'signed-in') saveBackdrop(props.storyId, null)
+}
 const isEnding = (n) => (n.next || []).length === 0
 
 const startChapterId = computed(() =>
@@ -460,8 +554,15 @@ function applyChapter({ title, ...extra }) {
   // Фон карты — та самая картинка, на которой стоят точки, — отдельная от
   // обложки: обложку видно на доске, фон видно, когда игрок выбирает уровень.
   c.map = extra.map || ''
+  // Значок на доске: то, что вместо прямоугольника видит игрок.
+  c.icon = extra.icon || ''
   lib.save()
-  if (session.status === 'signed-in') describeChapter(props.storyId, c)
+
+  if (session.status === 'signed-in') {
+    describeChapter(props.storyId, c)
+    setChapterIcon(props.storyId, c)
+  }
+
   tick.value++
 }
 
@@ -738,10 +839,26 @@ function startPan(e) {
   board.value.setPointerCapture?.(e.pointerId)
 }
 
-function startResize(e, c) {
+/*
+  Тянуть и двигать умеют двое: глава и задник.
+
+  Жест у них один, поэтому и обработчик один. Различает их `id`: у главы он
+  настоящий, у задника — имя, которого у главы быть не может. Заводить второй
+  набор из четырёх обработчиков ради той же четвёрки движений значило бы держать
+  две копии одного и того же и чинить их по очереди.
+*/
+const BACK = '\u0000backdrop'
+
+const boxOf = (id) => (id === BACK ? backdrop.value : box(lib.chapter(id))) || { x: 0, y: 0, w: 0, h: 0 }
+
+const place = (id, rect) =>
+  (id === BACK ? lib.placeBackdrop(props.storyId, rect) : lib.placeChapter(id, rect))
+
+function startResize(e, target) {
+  const id = target === BACK ? BACK : target.id
   const at = toBoard(e)
-  const b = box(c)
-  drag.value = { id: c.id, resize: true, dx: at.x - (b.x + b.w), dy: at.y - (b.y + b.h), x: b.x, y: b.y }
+  const b = boxOf(id)
+  drag.value = { id, resize: true, dx: at.x - (b.x + b.w), dy: at.y - (b.y + b.h), x: b.x, y: b.y }
   board.value.setPointerCapture?.(e.pointerId)
 }
 
@@ -832,10 +949,24 @@ function onAreaDown(e, c) {
 }
 
 function startDrag(e, c) {
+  const id = c === BACK ? BACK : c.id
   const at = toBoard(e)
-  const b = box(c)
-  drag.value = { id: c.id, dx: at.x - b.x, dy: at.y - b.y }
+  const b = boxOf(id)
+  drag.value = { id, dx: at.x - b.x, dy: at.y - b.y }
   board.value.setPointerCapture?.(e.pointerId)
+}
+
+/*
+  Задник берут так же, как главу: нажали — выбран и поехал.
+
+  Выбирать его надо, чтобы было что снимать и за что тянуть угол; и снимать
+  выбор с главы при этом обязательно, иначе кнопки «удалить главу» и «убрать
+  задник» оказались бы на экране разом.
+*/
+function onBackdropDown(e) {
+  selPoint.value = null
+  sel.value = sel.value === BACK ? null : BACK
+  startDrag(e, BACK)
 }
 
 function onMove(e) {
@@ -845,12 +976,12 @@ function onMove(e) {
     if (d.resize) {
       // MIN is the server's floor too: an area smaller than this cannot hold a
       // point you could aim at, and one of zero size is impossible to grab back.
-      lib.placeChapter(d.id, {
+      place(d.id, {
         w: Math.max(MIN, at.x - d.dx - d.x),
         h: Math.max(MIN, at.y - d.dy - d.y),
       })
     } else {
-      lib.placeChapter(d.id, { x: at.x - d.dx, y: at.y - d.dy })
+      place(d.id, { x: at.x - d.dx, y: at.y - d.dy })
     }
     tick.value++
     return
@@ -870,9 +1001,16 @@ function endDrag() {
   if (moved) persist(moved.id)
 }
 
-function persist(chapterId) {
+function persist(id) {
   if (session.status !== 'signed-in') return
-  const c = lib.chapter(chapterId)
+
+  if (id === BACK) {
+    saveBackdrop(props.storyId, backdrop.value)
+
+    return
+  }
+
+  const c = lib.chapter(id)
   if (c) saveChapterMap(props.storyId, c)
 }
 
@@ -1033,10 +1171,7 @@ const opening = ref(false)
 // A chapter has no film of its own: the story's plays once before anything, and
 // each point's plays after its level. A third one here would be a wait in front
 // of every map the player opens.
-const chapterSlots = [
-  { key: 'image', label: 'Cover', cta: 'Choose a picture', kind: 'image' },
-  { key: 'map', label: 'Map backdrop', cta: 'Choose a picture', kind: 'image' },
-]
+const chapterSlots = CHAPTER_SLOTS
 
 const dropSpot = ref(null)
 const carrying = ref(null)
@@ -1193,6 +1328,10 @@ async function create({ title, ...extra }) {
 
   // Расположение на доске — часть главы, поэтому вторым письмом уходит карта.
   saveChapterMap(props.storyId, c)
+
+  // И значок, если его выбрали при создании: `makeChapter` кладёт его в
+  // браузер, а у сервера под него своя ручка.
+  if (c.icon) setChapterIcon(props.storyId, c)
 }
 </script>
 
@@ -1269,6 +1408,35 @@ async function create({ title, ...extra }) {
 .origin-cap { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
 .origin-sub { font-family: var(--font-mono); font-size: 10px; }
 
+/*
+  Глава со значком: рамка и заливка гаснут, остаётся сама картинка.
+
+  Рамка вокруг силуэта врала бы дважды: обещала бы прямоугольную кнопку там, где
+  у игрока фигура, и прятала бы наложения — два острова, налезающих друг на
+  друга, выглядели бы двумя аккуратными плитками.
+*/
+.area.marked { background: none; border-color: transparent; }
+.area.marked.sel { border-color: var(--accent); }
+
+/*
+  Задник лежит под всем остальным и ничем себя не выдаёт, пока его не выбрали:
+  рамка вокруг картинки обещала бы прямоугольник там, где у игрока просто фон.
+*/
+.backdrop {
+  position: absolute; z-index: 0;
+  border: 1px solid transparent; border-radius: 6px;
+  cursor: grab;
+}
+.backdrop.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(122, 162, 247, 0.25); }
+.backdrop img { width: 100%; height: 100%; display: block; object-fit: fill; pointer-events: none; }
+.backdrop .grip { opacity: 0; }
+.backdrop.sel .grip { opacity: 1; }
+
+.area-icon {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: fill; pointer-events: none;
+}
+
 .area {
   position: absolute; border: 1px solid var(--line); border-radius: 14px;
   background: var(--panel); overflow: hidden; cursor: grab; display: flex; flex-direction: column;
@@ -1328,6 +1496,19 @@ async function create({ title, ...extra }) {
   display: flex; align-items: center; gap: 8px;
   padding: 0 12px; border-bottom: 1px solid var(--line);
 }
+/*
+  Шапка над значком: та же, но на тёмной подложке.
+
+  Высоту трогать нельзя — по ней считается место точек внутри главы, — а белое
+  название прямо по силуэту не читается: у острова и светлые места есть, и
+  тёмные, и на обоих оно теряется.
+*/
+.area.marked .area-head {
+  background: rgba(11, 16, 20, 0.72);
+  border-bottom-color: transparent;
+  border-radius: 8px 8px 0 0;
+}
+
 .area-title { font-size: 14px; font-weight: 600; }
 .area-count { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
 

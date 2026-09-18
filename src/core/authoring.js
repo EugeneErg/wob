@@ -32,6 +32,29 @@ export const renameStory = (story) => enqueue({
   body: { title: story.title, cover: story.cover, intro: story.intro || '', startNodeId: story.start || null },
 })
 
+/*
+ * Задник истории: картинка позади глав вместе со своим местом.
+ *
+ * Отдельным письмом от переименования, потому что это разные жесты: имя правят
+ * в форме, задник таскают по доске. Слитые в одно, они спорили бы за очередь —
+ * автор тянет картинку, а с каждым кадром уходит и старое название.
+ *
+ * Снятый задник уезжает пустой картинкой, а не пропуском поля: пропуск на
+ * сервере значит «не трогать», и снять задник им было бы нельзя.
+ */
+export const saveBackdrop = (storyId, backdrop) => enqueue({
+  storyId,
+  method: 'patch',
+  path: `/api/stories/${storyId}`,
+  body: {
+    backdrop: {
+      src: backdrop?.src || '',
+      x: backdrop?.x || 0, y: backdrop?.y || 0,
+      w: backdrop?.w || 0, h: backdrop?.h || 0,
+    },
+  },
+})
+
 export const deleteStory = (storyId) => enqueue({
   storyId,
   method: 'del',
@@ -86,6 +109,22 @@ export const describeChapter = (storyId, chapter) => enqueue({
   method: 'patch',
   path: `/api/stories/${storyId}/chapters/${chapter.id}`,
   body: { title: chapter.title, image: chapter.image || '', map: chapter.map || '' },
+})
+
+/*
+ * Картинка главы на доске истории.
+ *
+ * Отдельным письмом, хотя в форме поле стоит рядом с названием. У сервера своя
+ * ручка под него, и слить их в одно значило бы втиснуть третье поле главы в
+ * команду, где два уже лежат не на своих местах (фон карты приезжает в поле
+ * `outro`). Письма идут очередью, по порядку, и стереть друг друга не могут:
+ * поля разные.
+ */
+export const setChapterIcon = (storyId, chapter) => enqueue({
+  storyId,
+  method: 'patch',
+  path: `/api/stories/${storyId}/chapters/${chapter.id}/icon`,
+  body: { icon: chapter.icon || '' },
 })
 
 /*

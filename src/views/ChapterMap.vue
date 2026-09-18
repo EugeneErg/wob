@@ -119,10 +119,13 @@
                     ending: isEnding(n), exit: leavesChapter(n), start: isStart(n) }"
           :style="{ left: n.x + '%', top: n.y + '%' }"
           @pointerdown.stop="onDown(n, $event)"
+          @pointerenter="hot = n.id"
+          @pointerleave="hot = hot === n.id ? null : hot"
           @dblclick.stop="mode === 'edit' && $emit('edit', n.levelId)"
         >
           <span class="dot" />
-          <span class="cap">
+          <!-- Название — у той, на которую показывают; почему сказано у `hot`. -->
+          <span v-if="hot === n.id || sel === n.id" class="cap">
             {{ capOf(n) }}<span v-if="isEnding(n)" class="fin">финал</span>
             <span v-if="n.note" class="note">{{ n.note }}</span>
           </span>
@@ -366,6 +369,19 @@ const tick = ref(0)
 const nodes = computed(() => (tick.value, [...(ch.value?.nodes || [])]))
 const map = ref(null)
 const sel = ref(null)
+/*
+  Точка под курсором: только у неё видно название.
+
+  Раньше подписи висели у всех сразу, и это сходило с рук ровно потому, что
+  точки раскладывались сеткой: шаг вправо, шаг вниз, никто ни с кем не спорит.
+  Теперь они стоят там, где их поставил автор, — в оригинале двенадцать точек
+  первого острова умещаются в один холм, — и двенадцать подписей превращаются в
+  кашу, из которой не прочесть ни одной.
+
+  В оригинале подпись и показывалась на наведении: у каждой кнопки там
+  `onmouseenter="ss_GoingUp"`. Соседний экран выбора главы устроен так же.
+*/
+const hot = ref(null)
 const hotOpen = ref(false)
 const editing = ref(null)
 const editingChapter = ref(false)
@@ -938,12 +954,22 @@ const endings = computed(() => (tick.value, ch.value ? names(endingNodes(ch.valu
 }
 .paths line.dim { stroke: var(--muted); opacity: 0.4; }
 
+/*
+  Точка стоит СЕРЕДИНОЙ КРУЖКА на своём месте, а не серединой кружка с подписью.
+
+  Было flex-столбиком из кружка и подписи, и весь столбик centrировался по
+  месту: кружок уезжал вверх на пол-подписи. Пока точки лежали сеткой, это никого
+  не трогало — сетка и была приблизительной. Теперь точка стоит на конце трубы,
+  нарисованной художником, и промах на десяток точек виден глазом.
+*/
 .node {
   position: absolute; transform: translate(-50%, -50%);
   background: none; border: none; cursor: pointer; padding: 0;
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  display: block; line-height: 0;
 }
 .dot {
+  /* Блоком, иначе строчному span ширина с высотой не полагаются и кружка нет. */
+  display: block;
   width: 26px; height: 26px; border-radius: 50%;
   background: var(--goo); border: 3px solid #2a1207;
   box-shadow: 0 0 0 4px rgba(226, 112, 74, 0.25), 0 4px 10px rgba(0, 0, 0, 0.5);
@@ -952,9 +978,12 @@ const endings = computed(() => (tick.value, ch.value ? names(endingNodes(ch.valu
 .node.locked { cursor: not-allowed; }
 .node.locked .dot { background: #4a5761; box-shadow: none; opacity: 0.7; }
 .node.sel .dot { outline: 2px solid #ffd9a0; outline-offset: 4px; }
+/* Под кружком и по его середине: подпись висит рядом и места не занимает. */
 .cap {
-  font-size: 12px; color: var(--text); background: rgba(11, 16, 20, 0.78);
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  font-size: 12px; line-height: 1.35; color: var(--text); background: rgba(11, 16, 20, 0.78);
   padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  pointer-events: none; z-index: 3;
 }
 .node.locked .cap { color: var(--muted); }
 /* Подпись — вторая строка под названием: тише названия и своим кеглем, иначе

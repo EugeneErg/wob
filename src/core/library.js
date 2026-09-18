@@ -65,6 +65,10 @@ export function hydrate(bundle) {
     id: bundle.id,
     title: bundle.title,
     cover: bundle.cover || '#1a2b33',
+    // Картинка позади глав вместе со своим местом. Не обложка: обложку тянут
+    // под карточку в списке, а на заднике главы стоят — и стоят в его же
+    // единицах доски.
+    backdrop: bundle.backdrop || null,
     chapters: (bundle.chapters || []).map((c) => c.id),
     // Откуда начинается история. Каталог это отдаёт, а сюда не доезжало — и
     // из-за этого игрок каждый раз выбирал первый уровень сам, хотя выбора у
@@ -207,6 +211,41 @@ export function resetLibrary() {
   return cache
 }
 
+/**
+ * Принять уровень, приехавший с сервера, вместе с его ассетами.
+ *
+ * История теперь приезжает без сущностей — имена, размеры и штампы хешей, — а
+ * сущности приходят сюда, когда уровень открывают. Поэтому нужен приём, который
+ * ЗАМЕНЯЕТ лёгкий уровень полным, а не добавляет второй.
+ *
+ * Не `saveLevel`: тот для правки автора и снимает штамп хеша. Здесь уровень не
+ * правят, а получают таким, каким его заморозил выпуск, и штамп при нём должен
+ * остаться — иначе карта начнёт считать хеш заново и потеряет всю выгоду.
+ *
+ * Помечается как приехавший со стороны, а значит в этом браузере не оседает:
+ * чужое содержимое живёт на время сеанса, как и остальное из выпуска.
+ */
+export function absorbLevel(level, incoming = []) {
+  if (!level?.id) return null
+
+  const lib = library()
+  const i = lib.levels.findIndex((l) => l.id === level.id)
+  const kept = { ...level, hot: level.hot || [] }
+
+  if (i >= 0) lib.levels[i] = kept; else lib.levels.push(kept)
+  remote.add(level.id)
+
+  // Ассеты складываются по id: одна связка стоит у полусотни шаров, и
+  // привозить её заново с каждым уровнем незачем.
+  const byId = new Map(lib.assets.map((a) => [a.id, a]))
+  for (const a of incoming) byId.set(a.id, a)
+  lib.assets = [...byId.values()]
+
+  save()
+
+  return kept
+}
+
 // ---- выборки ---------------------------------------------------------------
 export const stories = () => library().stories
 export const story = (id) => library().stories.find((s) => s.id === id) || null
@@ -329,6 +368,55 @@ export function placeChapter(id, rect) {
   if (!c) return
   c.canvas = { ...(c.canvas || { w: CHAPTER_BOX.w, h: CHAPTER_BOX.h }), ...rect }
   save()
+}
+
+/**
+ * Задник истории: картинка позади глав и её место на доске.
+ *
+ * Одним куском, как и хранится. Класть картинку отдельно от рамки нельзя: до
+ * того, как рамку зададут, задник нарисовался бы в нулевой прямоугольник, то
+ * есть нигде, — и автор решил бы, что картинка не взялась.
+ *
+ * Место по умолчанию — вокруг того, что уже стоит на доске, с запасом. Взято не
+ * из красоты: автор выбирает картинку и должен её увидеть, а не искать по
+ * бескрайней доске. Сдвинет он её потом сам.
+ */
+export function setBackdrop(storyId, src) {
+  const s = story(storyId)
+  if (!s) return null
+
+  if (!src) {
+    s.backdrop = null
+    save()
+
+    return null
+  }
+
+  s.backdrop = { ...(s.backdrop || aroundChapters(storyId)), src }
+  save()
+
+  return s.backdrop
+}
+
+export function placeBackdrop(storyId, rect) {
+  const s = story(storyId)
+  if (!s?.backdrop) return
+  s.backdrop = { ...s.backdrop, ...rect }
+  save()
+}
+
+function aroundChapters(storyId) {
+  const boxes = chaptersOf(storyId).map((c) => c.canvas).filter(Boolean)
+
+  if (!boxes.length) return { x: 0, y: 0, w: CHAPTER_BOX.w * 2, h: CHAPTER_BOX.h * 2 }
+
+  const x0 = Math.min(...boxes.map((b) => b.x))
+  const y0 = Math.min(...boxes.map((b) => b.y))
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w))
+  const y1 = Math.max(...boxes.map((b) => b.y + b.h))
+  const room = CHAPTER_BOX.gap
+
+  return { x: x0 - room, y: y0 - room, w: x1 - x0 + room * 2, h: y1 - y0 + room * 2 }
 }
 
 export function removeChapter(id, keepStory = false) {
@@ -501,9 +589,23 @@ export function copyLevel(chapterId, levelId, { id, nodeId }) {
 export function saveLevel(l) {
   const lib = library()
   const i = lib.levels.findIndex((x) => x.id === l.id)
-  if (i >= 0) lib.levels[i] = l; else lib.levels.push(l)
+
+  // Штамп снимается при первой же правке, и это не мелочь.
+  //
+  // Уровень из выпуска приезжает с посчитанным на сервере хешем, и хеш этот
+  // верен ровно до тех пор, пока уровень тот самый. Стоит автору его тронуть —
+  // штамп начинает описывать то, чего больше нет, а по хешу решают, засчитать
+  // ли рекорд. Сохранённый вместе с правкой, он молча приравнял бы изменённый
+  // уровень к выпущенному.
+  //
+  // Поэтому правило держится не на внимательности, а на устройстве: штамп есть
+  // ТОЛЬКО у нетронутого уровня, и всякий, кто его видит, вправе ему верить.
+  const { hash: _was, ...kept } = l
+
+  if (i >= 0) lib.levels[i] = kept; else lib.levels.push(kept)
   save()
-  return l
+
+  return kept
 }
 
 // ---- ассеты ----------------------------------------------------------------
