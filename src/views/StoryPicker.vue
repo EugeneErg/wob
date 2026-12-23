@@ -44,6 +44,7 @@
       <ul v-if="group.items.length" class="grid">
         <li v-for="s in group.items" :key="s.id" class="card">
         <div class="cover" :style="coverStyle(s.cover)" @click="$emit('open', s.id, false)">
+          <span v-if="shelf?.owner && onShelf(s.id)?.openToGuests" class="badge open">видят гости</span>
           <span class="badge">{{ chapters(s.id).length }} chapters · {{ levelCount(s.id) }} levels</span>
           <span v-if="mode === 'play'" class="progress">{{ done(s.id) }} / {{ levelCount(s.id) }}</span>
         </div>
@@ -75,11 +76,17 @@
               отдельное решение. Кнопки не было, потому что не было и маршрута.
             -->
             <button
-              v-if="mode === 'play' && releaseOf(s.id)"
+              v-if="mode === 'play' && releaseOf(s.id) && session.status === 'signed-in'"
               class="btn small" :disabled="forking === s.id"
               @click="fork(s)"
             >{{ forking === s.id ? 'Копируем…' : 'Взять себе' }}</button>
             <button v-else-if="mode !== 'play'" class="btn small primary" @click="$emit('open', s.id)">Open</button>
+            <!-- Витрину для гостей собирает владелец сайта; кто он, говорит сервер. -->
+            <button
+              v-if="mode === 'play' && shelf?.owner && onShelf(s.id)"
+              class="btn small" :disabled="showing === s.id" :aria-pressed="onShelf(s.id).openToGuests"
+              @click="toggleGuests(s)"
+            >{{ onShelf(s.id).openToGuests ? 'Скрыть от гостей' : 'Показать гостям' }}</button>
             <template v-if="mode === 'edit'">
               <button class="btn small" @click="cover(s)">Cover</button>
               <button class="btn small danger" @click="drop(s)">Delete</button>
@@ -112,7 +119,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as lib from '../core/library.js'
 import { loadCatalog, loadStory } from '../core/catalog.js'
 import { pullLibrary } from '../core/cloud.js'
-import { forkRelease } from '../core/catalog.js'
+import { forkRelease, openToGuests } from '../core/catalog.js'
 import { deleteStory } from '../core/authoring.js'
 import { makeStory } from '../core/making.js'
 import { session } from '../core/session.js'
@@ -153,8 +160,25 @@ const forking = ref(null)
  * Карточки берутся из библиотеки, а номер версии знает только витрина: форк
  * делается от конкретной выпущенной версии, а не от «истории вообще».
  */
-const releaseOf = (id) => [...(shelf.value?.canon || []), ...(shelf.value?.published || [])]
-  .find((x) => x.id === id)?.releaseId || null
+const onShelf = (id) => [...(shelf.value?.canon || []), ...(shelf.value?.published || [])]
+  .find((x) => x.id === id) || null
+const releaseOf = (id) => onShelf(id)?.releaseId || null
+
+const showing = ref(null)
+
+async function toggleGuests(s) {
+  const card = onShelf(s.id)
+  showing.value = s.id
+  failed.value = null
+
+  try {
+    card.openToGuests = (await openToGuests(s.id, !card.openToGuests)).openToGuests
+  } catch (e) {
+    failed.value = e.message
+  } finally {
+    showing.value = null
+  }
+}
 
 /*
  * Форк чужой истории.
@@ -386,6 +410,7 @@ function factory() {
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em;
   background: rgba(11, 16, 20, 0.72); border-radius: 999px; padding: 4px 10px; color: var(--text);
 }
+.badge.open { margin-right: 6px; background: var(--moss); color: #0b1014; }
 .progress { margin-left: auto; color: var(--moss); }
 .meta { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .meta h3 { margin: 0; font-size: 17px; }
