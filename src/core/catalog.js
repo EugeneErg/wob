@@ -111,6 +111,9 @@ export async function loadLevel(storyId, levelId, releaseId = null) {
  */
 export const forkRelease = (releaseId) => api.post(`/api/releases/${releaseId}/fork`)
 
+/** Открыть историю тем, кто не вошёл, или закрыть. Слушают только владельца сайта. */
+export const openToGuests = (storyId, open) => api.put(`/api/catalog/${storyId}/guests`, { open })
+
 export function forgetCatalog() {
   shelf = null
   forgetReleases()
