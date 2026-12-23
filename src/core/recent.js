@@ -9,6 +9,10 @@
 // this sitting: syncing it would mean a phone opened at breakfast jumps the
 // desktop to a different chapter, which is not helpful, it is startling.
 
+// The names are written down along with the ids. Somebody else's story is never
+// kept in this browser, so after a reload there is nothing to look a name up in,
+// and a bookmark of bare ids left the menu with no Continue button at all.
+
 const KEY = 'goo.recent.v1'
 
 export function remember(spot) {

@@ -409,4 +409,24 @@ const draw = async (path, props) => {
   check('новая строка выходит годной', !bad.length, bad.length ? bad.join('; ') : 'заготовки полные')
 }
 
+// «Продолжить» после перезагрузки. Чужая история в браузере не хранится, так что
+// библиотека о ней ничего не знает, и кнопка пропадала у каждого, кто вернулся.
+{
+  const { remember, forget } = await server.ssrLoadModule('/src/core/recent.js')
+  const { default: Menu } = await server.ssrLoadModule('/src/views/MainMenu.vue')
+  const draw = () => renderToString(createSSRApp(Menu))
+
+  remember({ storyId: 'not-here', storyTitle: 'Чужая', chapterId: 'c', chapterTitle: 'Вчерашняя глава' })
+  check('«Продолжить» называет главу, которой нет в библиотеке', (await draw()).includes('Вчерашняя глава'))
+
+  // Закладки, сделанные до этой правки, имён не помнят, но место знают.
+  remember({ storyId: 'not-here', chapterId: null })
+  const { wordsFor } = await server.ssrLoadModule('/src/core/words.js')
+  const resume = wordsFor(globalThis.navigator?.language).resume
+  check('старая закладка без имён тоже даёт кнопку', (await draw()).includes(resume))
+
+  forget()
+  check('без закладки кнопки нет', !(await draw()).includes(resume))
+}
+
 await server.close()
