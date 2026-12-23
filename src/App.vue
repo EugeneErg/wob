@@ -57,8 +57,8 @@
     v-else-if="at === 'game'"
     :key="levelId + ':' + attempt" :level="current"
     :speedrun="speedrun" :sr-scope="srScope" :chained="!!chain" :release-id="releaseId"
-    :film="filmOf(levelId)"
-    @back="at = 'map'" @result="onSegment" @finished="onFinished"
+    :film="link ? '' : filmOf(levelId)" :link="link"
+    @back="leaveGame" @result="onSegment" @finished="onFinished"
   />
 
   <RunsView
@@ -95,7 +95,7 @@
 </template>
 
 <script setup>
-import { ref, shallowRef, computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import MainMenu from './views/MainMenu.vue'
 import SettingsView from './views/SettingsView.vue'
 import AwardsView from './views/AwardsView.vue'
@@ -121,7 +121,8 @@ import { saveRun, formatTime, KIND } from './core/replays.js'
 import { remember } from './core/recent.js'
 import { setProgress } from './core/library.js'
 import { loadLevel, loadStory } from './core/catalog.js'
-import { session } from './core/session.js'
+import { refresh, session } from './core/session.js'
+import { addressOf, codeFrom, openLink } from './core/links.js'
 import { reportProgress } from './core/sync.js'
 import { CATEGORY, SCOPE, submitRun } from './core/records.js'
 import { RULES_VERSION } from './core/releases.js'
@@ -186,6 +187,64 @@ const lvlOf = (id) => (rel.value ? levelFrom(rel.value, id) : getLevel(id))
 const chapOf = (id) => (rel.value ? chapterFrom(rel.value, id) : getChapter(id))
 
 const finished = ref(null)
+
+// --- a level opened by a link -----------------------------------------------
+// The address of the level being played, when somebody sent it. The player stands
+// outside every story then: there is no map to go back to, only the menu.
+const link = ref(null)
+
+async function followLink() {
+  const code = codeFrom(window.location.hash)
+  if (!code || link.value === addressOf(code)) return
+
+  loadingStory.value = true
+  storyError.value = null
+  // The menu usually finds out who we are, and it is not going to be opened.
+  refresh()
+
+  try {
+    const got = await openLink(code)
+    mode.value = 'play'
+    chain.value = null
+    srScope.value = null
+    slot.value = null
+    releaseId.value = got.releaseId
+    levelId.value = got.level.id
+    nodeId.value = null
+    current.value = got.level
+    link.value = addressOf(code)
+    attempt.value++
+    at.value = 'game'
+  } catch (e) {
+    storyError.value = e.status === 404
+      ? 'По этой ссылке ничего нет. Возможно, она скопирована не целиком или уровень удалён.'
+      : 'Не удалось открыть уровень по ссылке. Попробуйте ещё раз.'
+    forgetLink()
+    at.value = 'menu'
+  }
+
+  loadingStory.value = false
+}
+
+// The address goes as well, or a reload would bring back the level just left.
+function forgetLink() {
+  link.value = null
+  window.history.replaceState(null, '', window.location.pathname + window.location.search)
+}
+
+function leaveGame() {
+  if (!link.value) { at.value = 'map'; return }
+  forgetLink()
+  releaseId.value = null
+  at.value = 'menu'
+}
+
+onMounted(() => {
+  followLink()
+  // A link opened in a tab where the game is already running does not reload it.
+  window.addEventListener('hashchange', followLink)
+})
+onBeforeUnmount(() => window.removeEventListener('hashchange', followLink))
 
 // --- watching recordings --------------------------------------------------------
 const runsKind = ref('level')
@@ -623,6 +682,8 @@ function editLevel(id) {
 // opens a release to everyone else. It used to be told from onSegment, which
 // ordinary play never reaches — and which failed visits do.
 function onFinished(id) {
+  // By a link there is no saved game for this to be progress in.
+  if (link.value) return
   reportProgress(storyId.value, id, slot.value?.id)
 }
 
