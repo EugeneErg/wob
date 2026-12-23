@@ -7,7 +7,7 @@
 // за острова, так что срежется как раз он — а экран при этом нарисуется, ничего
 // не упадёт, и узнать об этом можно только глазами.
 
-import { boardBox, backdropOf, PAD } from '../src/core/board.js'
+import { boardBox, backdropOf, labelSize, PAD, placeOf } from '../src/core/board.js'
 import { check } from './assert.mjs'
 
 const nums = (s) => s.split(' ').map(Number)
@@ -123,4 +123,15 @@ console.log('\n=== годный задник ===')
   const ok = backdropOf({ backdrop: { src: '/p.png', x: -5, y: -5, w: 10, h: 10 } })
 
   check('целое годится', ok?.src === '/p.png')
+}
+
+console.log('\n=== место главы ===')
+{
+  const own = placeOf({ canvas: { x: 5, y: 6, w: 70, h: 80 } })
+  check('своё место не трогается', own.x === 5 && own.y === 6 && own.w === 70 && own.h === 80)
+
+  const [a, b] = [placeOf({}, 0), placeOf({ canvas: { x: 0, y: 0, w: 0, h: 0 } }, 1)]
+  check('без места глава всё равно где-то стоит', a.w > 0 && a.h > 0)
+  check('и соседи не накрывают друг друга', b.x >= a.x + a.w)
+  check('длинное название мельче короткого', labelSize('Очень длинное название главы', a) < labelSize('Да', a))
 }
