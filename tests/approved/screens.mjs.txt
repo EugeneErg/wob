@@ -8,8 +8,8 @@
   ок    ChapterMap (редактор) рисуется без ошибок — 3838 символов
   ок    RunsView рисуется без ошибок — 682 символов
   ок    RunsView рисуется без ошибок — 682 символов
-  ок    GameView рисуется без ошибок — 3640 символов
-  ок    GameView рисуется без ошибок — 3640 символов
+  ок    GameView рисуется без ошибок — 3890 символов
+  ок    GameView рисуется без ошибок — 3890 символов
   ок    EditorView рисуется без ошибок — 29952 символов
   ок    the menu offers all three ways in
   ок    nothing to continue on a first visit

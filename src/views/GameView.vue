@@ -52,12 +52,12 @@
       <button class="btn small icon" :aria-label="paused ? 'Resume' : 'Pause'" @click="togglePause">
         {{ paused ? '▶' : '❚❚' }}
       </button>
-      <button v-if="mode === 'play'" class="btn small" @click="restart">Restart</button>
+      <button v-if="mode === 'play'" class="btn small roomy" @click="restart">Restart</button>
       <!-- Debugging: a screenshot and a state dump. They exist so a bug can be
            discussed in facts — what was on screen, at which tick, with which
            seed — rather than in retellings. -->
-      <button class="btn small icon" title="Screenshot (F9)" @click="shot">◉</button>
-      <button class="btn small icon" title="Dump state (F10)" @click="dump">⤓</button>
+      <button class="btn small icon roomy" title="Screenshot (F9)" @click="shot">◉</button>
+      <button class="btn small icon roomy" title="Dump state (F10)" @click="dump">⤓</button>
     </div>
 
     <!-- Playback controls. Seeking forward is free — it is just the run
@@ -101,6 +101,10 @@
         <span>recomputing: {{ Math.round(progress * 100) }}%</span>
       </div>
     </div>
+
+    <!-- Said by the picture's own shape: only where the level is a thin strip
+         across a tall touch screen. Gone once the game is under way. -->
+    <p v-if="mode === 'play' && !won && !zoomed && tick < 480" class="turn">Pinch to zoom in — or turn the phone on its side</p>
 
     <div class="fps" :class="{ low: fps > 0 && fps < 50 }">
       {{ fps }} FPS<span class="sub">· tick {{ tick }}</span>
@@ -272,6 +276,7 @@ const fps = ref(0)
 const tick = ref(0)
 const time = ref(0)
 const won = ref(false)
+const zoomed = ref(false)
 const reached = ref(false)   // the goal is met, but the player has not finished yet
 const total = ref(0)
 const seeking = ref(false)
@@ -369,6 +374,7 @@ function onStats(s) {
   if (s.previewing) previewTick.value = s.tick
   else maxTick.value = s.tick
   gap.value = s.ghostGap ?? null
+  zoomed.value = !!s.zoomed
 }
 
 const fmt = (t) => formatTime(t || 0)
@@ -769,6 +775,35 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onHidden)
 .note { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin: 14px 0 0; }
 .result + .note { margin: 0 0 16px; }
 .panel .share { margin: 14px 0 0; }
+
+.turn { display: none; }
+.hud .btn { white-space: nowrap; }
+.panel { max-width: calc(100% - 24px); max-height: calc(100% - 24px); box-sizing: border-box; overflow: auto; }
+
+/*
+  Телефон, стоя и лёжа. Узкий или низкий экран: на первом не влезает строка
+  сверху, на втором — карточка. Убирается то, что есть в другом месте: Restart
+  лежит в паузе, а снимок и дамп нужны при отладке, а не в кармане.
+*/
+@media (max-width: 720px), (max-height: 480px) {
+  .hud { gap: 8px; padding: 8px 10px; }
+  .roomy, .fps, .counter .cap { display: none; }
+  .counter { padding: 6px 14px; }
+  .counter .num { font-size: 22px; }
+  .counter .of { white-space: nowrap; }
+  .timer { font-size: 15px; padding: 7px 10px; min-width: 70px; }
+  .panel { padding: 16px 18px; bottom: 12px; }
+  .panel h2 { font-size: 28px; margin: 2px 0 6px; }
+  .result { font-size: 19px; margin-bottom: 10px; }
+  .hud .btn, .panel .btn { min-height: 40px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .turn {
+    display: block; position: absolute; left: 0; right: 0; bottom: 9%; margin: 0;
+    text-align: center; font-size: 13px; color: var(--muted); pointer-events: none;
+  }
+}
+
 .pop-enter-active { transition: all 0.35s cubic-bezier(0.2, 1.3, 0.4, 1); }
 .pop-enter-from { opacity: 0; transform: translateY(20px) scale(0.96); }
 </style>

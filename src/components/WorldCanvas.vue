@@ -49,6 +49,7 @@ import { initialView, clampView } from '../core/camera.js'
 import { Audible } from '../core/audio.js'
 import { settings } from '../core/settings.js'
 import { UP } from '../core/input.js'
+import { REACH, closest, grasp, scaleOf, windowAt } from '../core/touch.js'
 import SvgScene from './SvgScene.js'
 
 const props = defineProps({
@@ -115,8 +116,31 @@ const SPEED = 900
 let scroll = { x: 0, y: 0 }
 let held = false
 
+// The window as the level asks for it, and how much closer the player has come.
+// Only fingers zoom: on a phone the whole level is a few millimetres tall.
+let base = { x: 0, y: 0, w: 1600, h: 900 }
+let zoom = 1
+
 function setupCamera() {
-  cam.value = initialView({ ...props.level, width: w.value, height: h.value })
+  base = initialView({ ...props.level, width: w.value, height: h.value })
+  zoom = 1
+  cam.value = { ...base }
+}
+const stage = () => {
+  const r = svg.value.getBoundingClientRect()
+
+  return { w: r.width || 1, h: r.height || 1 }
+}
+function lookAt(z, at) {
+  const box = stage()
+  zoom = Math.max(1, Math.min(closest(base, box), z))
+  cam.value = zoom === 1 ? { ...cam.value, w: base.w, h: base.h } : windowAt(base, box, zoom, at)
+  clampCam()
+}
+// Turned on its side: the window keeps its middle and takes the new shape.
+function onResize() {
+  if (!svg.value || zoom === 1) return
+  lookAt(zoom, { x: cam.value.x + cam.value.w / 2, y: cam.value.y + cam.value.h / 2 })
 }
 function clampCam() {
   cam.value = clampView(cam.value, { width: w.value, height: h.value })
@@ -291,7 +315,7 @@ function loop(t) {
       audio.apply(r.world.sounds, elapsed)
 
       const want = props.mode === REPLAY ? null : r.world.view
-      if (want && !scroll.x && !scroll.y) {
+      if (want && zoom === 1 && !scroll.x && !scroll.y) {
         cam.value = clampView(want, { width: w.value, height: h.value })
       }
       if (props.mode === REPLAY) {
@@ -316,6 +340,7 @@ function loop(t) {
     seeking: false, total: sc?.total ?? r.tick,
     unpacked: sc ? sc.unpacked : -1,
     previewing: false,
+    zoomed: zoom > 1,
     // The gap to the ghost in ticks: negative means ahead of the recording
     ghostTick: ghostRun.value ? ghostRun.value.tick : null,
     ghostGap: ghostRun.value ? gapAt(mySplits, ghostSplits) : null,
@@ -352,8 +377,9 @@ onMounted(() => {
   build(); setupCamera()
   last = performance.now(); fpsAt = last
   raf = requestAnimationFrame(loop)
+  window.addEventListener('resize', onResize)
 })
-onBeforeUnmount(() => { cancelAnimationFrame(raf); off?.(); offGhost?.(); audio.stopAll() })
+onBeforeUnmount(() => { window.removeEventListener('resize', onResize); cancelAnimationFrame(raf); off?.(); offGhost?.(); audio.stopAll() })
 
 watch(() => props.record, () => { build(); setupCamera() })
 
@@ -364,19 +390,130 @@ watch(() => props.record, () => { build(); setupCamera() })
 const pt = (e) => svgPoint(svg.value, e)
 const live = () => props.interactive && props.mode === PLAY && !props.paused
 
+// --- fingers ------------------------------------------------------------------
+// One finger takes a ball, or moves the view when there is nothing under it. Two
+// move the view and zoom it. Everything the world hears is still one pointer.
+const fingers = new Map()
+let doing = null          // 'grab' | 'view' | null
+let slip = { x: 0, y: 0 } // from the finger to what it took
+let began = null          // where and when the grab started
+let grip = null           // the view when the second finger landed
+
+const shift = (p) => ({ x: p.x + slip.x, y: p.y + slip.y })
+const middle = () => {
+  const [a, b] = [...fingers.values()]
+
+  return b
+    ? { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2, gap: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) }
+    : { clientX: a.clientX, clientY: a.clientY, gap: 0 }
+}
+
+function hold() {
+  const m = middle()
+  grip = { at: pt(m), gap: m.gap, zoom }
+}
+
+function fingerDown(e) {
+  fingers.set(e.pointerId, e)
+
+  if (fingers.size === 1) {
+    const at = pt(e)
+    const taken = grasp((p) => run.value.world.importanceAt(p), at, REACH / scaleOf(cam.value, stage()))
+    if (!taken) { doing = 'view'; hold(); return }
+    doing = 'grab'
+    slip = { x: taken.x - at.x, y: taken.y - at.y }
+    began = { x: e.clientX, y: e.clientY, t: e.timeStamp, at: taken }
+    held = true
+    run.value.down(taken)
+
+    return
+  }
+
+  if (fingers.size > 2) return
+
+  // Two fingers never land at once, and the first one may have come down on a
+  // ball. If it has not gone anywhere yet, this was a pinch all along and the
+  // ball goes back; if it has, the player is carrying it and the other finger is
+  // a stray one.
+  if (doing === 'grab') {
+    const first = [...fingers.values()][0]
+    const still = Math.hypot(first.clientX - began.x, first.clientY - began.y) < 10
+    if (!still || e.timeStamp - began.t > 300) return
+    letGo(began.at)
+  }
+  doing = 'view'
+  hold()
+}
+
+function fingerMove(e) {
+  if (!fingers.has(e.pointerId)) return
+  const first = fingers.keys().next().value === e.pointerId
+  fingers.set(e.pointerId, e)
+
+  if (doing === 'grab') {
+    if (!first) return
+    edgePush(e)
+    run.value.move(shift(pt(e)))
+
+    return
+  }
+  if (doing !== 'view') return
+
+  const m = middle()
+  const box = stage()
+  const z = fingers.size > 1 && grip.gap ? grip.zoom * (m.gap / grip.gap) : zoom
+  lookAt(z, { x: cam.value.x + cam.value.w / 2, y: cam.value.y + cam.value.h / 2 })
+  // What was under the fingers stays under them. Worked out rather than read off
+  // the screen: the picture has not been redrawn with the new window yet.
+  const s = scaleOf(cam.value, box)
+  const r = svg.value.getBoundingClientRect()
+  cam.value = {
+    ...cam.value,
+    x: grip.at.x - (m.clientX - r.left - box.w / 2) / s - cam.value.w / 2,
+    y: grip.at.y - (m.clientY - r.top - box.h / 2) / s - cam.value.h / 2,
+  }
+  clampCam()
+}
+
+function fingerUp(e) {
+  if (!fingers.has(e.pointerId)) return
+  const first = fingers.keys().next().value === e.pointerId
+  fingers.delete(e.pointerId)
+
+  if (doing === 'grab') { if (first) { letGo(shift(pt(e))); doing = null } return }
+  // One finger lifted out of two: the view goes on following the other.
+  if (fingers.size) hold(); else doing = null
+}
+
+function letGo(at) {
+  held = false
+  scroll = { x: 0, y: 0 }
+  run.value.up(at)
+  run.value.hover(null)
+}
+
+const byFinger = (e) => e.pointerType === 'touch'
+
 function onDown(e) {
   if (!live()) return
+  if (byFinger(e)) { svg.value.setPointerCapture?.(e.pointerId); fingerDown(e); return }
   svg.value.setPointerCapture?.(e.pointerId)
   held = true
   run.value.down(pt(e))
 }
 function onMove(e) {
   if (!live()) return
+  if (byFinger(e)) { fingerMove(e); return }
   edgePush(e)
   run.value.move(pt(e))
 }
-function onLeave(e) { if (!live()) return; stop(e); run.value.hover(null) }
-function onUp(e) { if (live()) stop(e) }
+function onLeave(e) { if (byFinger(e)) return; if (!live()) return; stop(e); run.value.hover(null) }
+function onUp(e) {
+  // A finger is forgotten even if the game was paused under it, or it would go
+  // on counting as one of two.
+  if (byFinger(e)) { if (live()) fingerUp(e); else fingers.delete(e.pointerId); return }
+  if (live()) stop(e)
+}
 function stop(e) {
   held = false
   scroll = { x: 0, y: 0 }
@@ -384,7 +521,7 @@ function stop(e) {
 }
 
 defineExpose({
-  restart: () => { build(); setupCamera() },
+  restart: () => { fingers.clear(); doing = null; build(); setupCamera() },
 
   // --- examining the past during a live game ---
   // The run is assembled from what the player has already done: the seed and

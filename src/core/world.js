@@ -815,6 +815,17 @@ export class World {
   // Ввод: мир не знает, кто как реагирует — просто спрашивает сущности.
   // Если попали в несколько, берём того, у кого выше pointer.priority,
   // затем выше слой отрисовки, затем кто создан позже.
+  // Что здесь взялось бы, не берясь: важность самого важного или null. Тот же
+  // вопрос, что задаёт pointerDown, но без последствий.
+  importanceAt(pt) {
+    let top = null
+    for (const it of this.instances) {
+      if (!it.def.pointer?.hit?.(it.rt, it.ctx, pt, it.data)) continue
+      const p = it.def.pointer.priority ?? 0
+      if (top === null || p > top) top = p
+    }
+    return top
+  }
   pointerDown(pt) {
     let best = null, key = -Infinity
     for (let i = 0; i < this.instances.length; i++) {
