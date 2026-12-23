@@ -1,4 +1,4 @@
-  ок    MainMenu рисуется без ошибок — 4678 символов
+  ок    MainMenu рисуется без ошибок — 2705 символов
   ок    SettingsView рисуется без ошибок — 904 символов
   ок    AwardsView рисуется без ошибок — 234 символов
   ок    StoryPicker (игра) рисуется без ошибок — 2180 символов
@@ -10,11 +10,11 @@
   ок    RunsView рисуется без ошибок — 682 символов
   ок    GameView рисуется без ошибок — 3890 символов
   ок    GameView рисуется без ошибок — 3890 символов
-  ок    EditorView рисуется без ошибок — 29952 символов
+  ок    EditorView рисуется без ошибок — 28286 символов
   ок    the menu offers all three ways in
   ок    nothing to continue on a first visit
   ок    signing in is offered on the menu itself
-  ок    the sign-in control looks like the other cards
+  ок    the sign-in control has a face of its own under it
   ок    settings is offered as a place to go
   ок    the frame cap is not on the front page
   ок    runs screen offers both lists

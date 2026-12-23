@@ -1,7 +1,7 @@
 <template>
   <svg
     ref="svg"
-    class="stage"
+    class="stage" :class="{ bare }"
     :viewBox="`${cam.x} ${cam.y} ${cam.w} ${cam.h}`"
     preserveAspectRatio="xMidYMid meet"
     @pointerdown="onDown"
@@ -10,7 +10,7 @@
     @pointercancel="onUp"
     @pointerleave="onLeave"
   >
-    <rect :x="0" :y="0" :width="w" :height="h" fill="url(#sky)" />
+    <rect v-if="!bare" :x="0" :y="0" :width="w" :height="h" fill="url(#sky)" />
     <defs>
       <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#101c25" />
@@ -26,7 +26,7 @@
       <SvgScene :shapes="ghostShapes" />
     </g>
 
-    <SvgScene :shapes="shapes" />
+    <SvgScene :shapes="painted" />
 
     <!-- The recorded cursor. In a replay there is nothing else to show the
          player's hand: the ball moves on its own, and without a marker there is
@@ -72,11 +72,25 @@ const props = defineProps({
   // this level. Racing it is what a speedrun is really about — you see not the
   // final time but exactly where you are losing it.
   ghost: { type: Object, default: null },
+  // Drawn into a page rather than filling a screen: no sky of its own and no
+  // zooming, since there the page around it is the picture.
+  bare: { type: Boolean, default: false },
+  // Colours to swap on the way to the screen. Entities paint themselves for the
+  // dark sky of a level; on another ground the same colours do not read.
+  recolor: { type: Object, default: null },
 })
 const emit = defineEmits(['progress', 'missing', 'stats', 'ended'])
 
 const svg = ref(null)
 const shapes = shallowRef([])
+const painted = computed(() => {
+  const to = props.recolor
+  if (!to) return shapes.value
+
+  return shapes.value.map((s) => (to[s.fill] || to[s.stroke]
+    ? { ...s, fill: to[s.fill] || s.fill, stroke: to[s.stroke] || s.stroke }
+    : s))
+})
 // In a live game this is a Run; in a replay it is a Scrubber, which holds a Run
 // inside itself and can stand on any tick. Everything else works through sim()
 // — whichever run's world is on screen right now.
@@ -133,7 +147,7 @@ const stage = () => {
 }
 function lookAt(z, at) {
   const box = stage()
-  zoom = Math.max(1, Math.min(closest(base, box), z))
+  zoom = Math.max(1, Math.min(props.bare ? 1 : closest(base, box), z))
   cam.value = zoom === 1 ? { ...cam.value, w: base.w, h: base.h } : windowAt(base, box, zoom, at)
   clampCam()
 }
@@ -588,6 +602,7 @@ defineExpose({
   display: block; width: 100%; height: 100%; touch-action: none;
   background: linear-gradient(#101c25, #16242b 55%, #1d2a24);
 }
+.stage.bare { background: none; overflow: visible; }
 .ghost-run { opacity: 0.32; pointer-events: none; filter: saturate(0.3); }
 .ghost circle { fill: none; stroke: #ffd9a0; stroke-width: 2; opacity: 0.75; }
 .ghost .core { fill: #ffd9a0; stroke: none; opacity: 0.9; }

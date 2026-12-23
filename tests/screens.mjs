@@ -110,15 +110,18 @@ const draw = async (path, props) => {
   // inside a story card, where nobody who was not already looking for it ever
   // found it.
   const html = await draw('/src/views/MainMenu.vue', {})
+  // The words follow the device's language, so they are asked for the same way.
+  const { wordsFor } = await server.ssrLoadModule('/src/core/words.js')
+  const t = wordsFor(globalThis.navigator?.language)
   check('the menu offers all three ways in',
-    html.includes('Play') && html.includes('Speedrun') && html.includes('Create'))
+    [t.play, t.speedrun, t.create].every((w) => html.includes(`>${w}</button>`)))
 
   // Continue is absent rather than disabled when there is nothing to continue:
   // an empty Continue button is a promise the game cannot keep yet.
   //
   // The class is checked rather than the word, because Vue leaves template
   // comments in the rendered markup and one of them explains this very button.
-  check('nothing to continue on a first visit', !html.includes('resume-label'))
+  check('nothing to continue on a first visit', !html.includes(`${t.resume}<small`))
 
   // Signing in is a menu item like the others, in the same shape as the rest.
   // It briefly lived on the settings screen, which was the wrong place: it is
@@ -127,7 +130,7 @@ const draw = async (path, props) => {
   // проверка на текст однажды прошла на комментарии в шаблоне — Vue выводит их
   // в разметку. Ищем узел, в который кнопка встанет.
   check('signing in is offered on the menu itself', html.includes('class="gbtn"'))
-  check('the sign-in control looks like the other cards', html.includes('card signin'))
+  check('the sign-in control has a face of its own under it', html.includes('class="face"'))
 
   // Only the frame cap moved. It used to unfold under the menu, putting a
   // device preference in front of everyone every time they opened the game.
