@@ -28,7 +28,16 @@ import { RULES_VERSION } from '../src/core/releases.js'
  * который сейчас в игре.
  */
 const engines = {
-  [RULES_VERSION]: () => import('../src/core/run.js'),
+  //
+  // Вместе с прогоном поднимается и реестр сущностей. Мир находит их по имени, и
+  // без реестра уровень не падает, а молча оказывается пустым: шаров нет, до
+  // цели никто не доходит, и честный рекорд выглядит подделкой. Замороженная
+  // версия обязана поднимать СВОЙ реестр, а не нынешний.
+  [RULES_VERSION]: async () => {
+    await import('../src/entities/index.js')
+
+    return import('../src/core/run.js')
+  },
 
   // По мере заморозки:
   // 2: () => import('./engines/v2/run.js'),

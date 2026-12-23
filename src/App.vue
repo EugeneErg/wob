@@ -149,6 +149,10 @@ const storyId = ref(null)
 const chapterId = ref(null)
 const levelId = ref(null)
 const current = shallowRef(null)
+// Точка на карте, с которой открыт уровень. Имя ей даёт сервер, и вывести его из
+// имени уровня нельзя: без него попытка главы не знает, что именно пройдено, и
+// следующий уровень так и остаётся запертым.
+const nodeId = ref(null)
 
 // The attempt in progress. Only speedruns start one: a speedrun is a contest,
 // and a contest is measured as one unbroken attempt. Ordinary play forms no
@@ -467,7 +471,7 @@ function enterActiveChapter() {
   const chapter = chapters.find((c) => c.id === id)
   const start = chapter?.nodes.find((n) => n.id === story.start) || chapter?.nodes[0]
 
-  if (start) play(start.levelId)
+  if (start) play(start.levelId, false, start.id)
 
   return true
 }
@@ -561,7 +565,7 @@ async function abandon() {
  * Отсчёт попытки заводится ПОСЛЕ загрузки — иначе в него попало бы время
  * ожидания сети, за которое игрок ничего сделать не мог.
  */
-async function play(id, speedrun = false) {
+async function play(id, speedrun = false, node = null) {
   const releaseId = rel.value?.id || null
 
   try {
@@ -578,6 +582,7 @@ async function play(id, speedrun = false) {
   }
 
   levelId.value = id
+  nodeId.value = node
   current.value = lvlOf(id)
   attempt.value++
   // Inside a running speedrun the level is part of it and starts no scope of
@@ -629,6 +634,7 @@ async function onSegment(snapshot) {
   // no working out what is unlocked or what the percentage is.
   run.push(snapshot, {
     levelId: levelId.value,
+    nodeId: nodeId.value,
     chapterId: chapterId.value,
     hash: levelHash(current.value),
   })
@@ -672,7 +678,8 @@ async function publishChainRun(snap, scope, cat) {
       input: [],
       segments: snap.segments,
     })
-  } catch {
+  } catch (e) {
+    console.warn('The run was not accepted by the leaderboard:', e)
     // The run is safe locally either way, and the player has a result panel in
     // front of them — a leaderboard that could not be reached is not their
     // problem to solve at that moment.

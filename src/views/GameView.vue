@@ -498,9 +498,12 @@ async function publishRun(snap) {
       seed: snap.seed,
       rulesVersion: RULES_VERSION,
       input: snap.input || [],
+      checks: snap.checks || [],
     })
-  } catch {
-    // Nothing useful to say here — the run is safe locally either way.
+  } catch (e) {
+    // Nothing useful to tell the player — the run is safe locally either way.
+    // But a refusal that leaves no trace at all hides our own mistakes.
+    console.warn('The run was not accepted by the leaderboard:', e)
   }
 }
 

@@ -230,11 +230,11 @@
                above, there is no choice: the level is part of that attempt and
                there is nothing to decide for it. -->
           <template v-if="speedrun">
-            <button class="item" @click="startLevel(selectedNode.levelId, false)">Continue the run</button>
+            <button class="item" @click="startLevel(selectedNode, false)">Continue the run</button>
           </template>
           <template v-else>
-            <button class="item" @click="startLevel(selectedNode.levelId, false)">Play through</button>
-            <button class="item sr" @click="startLevel(selectedNode.levelId, true)">Speedrun this level</button>
+            <button class="item" @click="startLevel(selectedNode, false)">Play through</button>
+            <button class="item sr" @click="startLevel(selectedNode, true)">Speedrun this level</button>
           </template>
           <button class="item" @click="$emit('runs', { kind: 'level', targetId: selectedNode.levelId })">My runs</button>
         </div>
@@ -453,7 +453,7 @@ const name = (id) => levelOf(id)?.name || '?'
 // Подпись под точкой — её собственное имя. Уровень остаётся запасным вариантом:
 // у старых данных имени на точке нет, а у автора оно рабочее, для панели.
 const capOf = (n) => n.name || name(n.levelId)
-const startLevel = (id, speedrun = false) => { sel.value = null; emit('play', id, speedrun) }
+const startLevel = (n, speedrun = false) => { sel.value = null; emit('play', n.levelId, speedrun, n.id) }
 const passed = computed(() => nodes.value.filter((n) => isDone(n.levelId)).length)
 
 // Финал — точка, из которой не ведёт ни одной связи. Их у истории много, и
@@ -644,14 +644,14 @@ function onUp() {
     // Inside a running speedrun the mode was chosen above, so start straight
     // away in one tap. Otherwise open the menu: play through or speedrun this
     // level, plus the recordings.
-    if (props.speedrun) { emit('play', d.n.levelId, false); return }
+    if (props.speedrun) { emit('play', d.n.levelId, false, d.n.id); return }
 
     // Короткое нажатие ведёт прямо в уровень, долгое — открывает меню. Так и
     // обещает подсказка под картой, и так был задуман признак `long`: он
     // заводился по времени, но не читался нигде, и оттого любое нажатие
     // открывало меню. Играть — частый случай; разбор записей и спидран —
     // редкий, и им место за долгим нажатием.
-    if (!d.long) { emit('play', d.n.levelId, false); return }
+    if (!d.long) { emit('play', d.n.levelId, false, d.n.id); return }
 
     // sel — имя ТОЧКИ, а не уровня: один уровень может стоять в нескольких
     // местах, и выделять его целиком значило бы выделять сразу все.

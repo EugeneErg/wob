@@ -13,6 +13,10 @@
 
 import { createServer } from 'node:http'
 import { engineFor, knownVersions, currentVersion } from './engines.mjs'
+import { EVENTS } from '../src/core/globals.js'
+import { resolveLevel } from '../src/core/assets.js'
+import { CATEGORY } from '../src/core/replays.js'
+import { categoryOf, openChapters, openNodes, storyCategoryOf } from '../src/core/chain.js'
 
 const PORT = Number(process.env.VERIFIER_PORT || 8090)
 
@@ -23,17 +27,138 @@ const PORT = Number(process.env.VERIFIER_PORT || 8090)
 // перестанет успевать за настоящими.
 const MAX_TICKS = 60 * 60 * 60   // час игры
 
+// Сколько ждём после последнего действия, если цель ещё не достигнута: шары
+// могут ехать к трубе сами. Дальше заявленного времени ждать незачем.
+const TAIL = 60 * 3
+
+// Причины, по которым отказ — не отказ прогону: ответить не смогли мы.
+const undecided = (reason, more = {}) => ({ ok: false, undecided: true, reason, ...more })
+const refused = (reason, more = {}) => ({ ok: false, reason, ...more })
+
+/**
+ * Проиграть один заход на уровень.
+ *
+ * Уровень заканчивает игрок, а не мир: набрал нужное — появилась кнопка, и
+ * попытка длится, пока её не нажали. Нажатие в записи ввода не лежит, это и есть
+ * заявленное время. Поэтому сверяется не равенство, а то, что к этому тику цель
+ * уже была достигнута и что игрок ничего не делал после него.
+ *
+ * Дойти ли до цели, решает пересчёт, и только он: заявленное число не
+ * подсказывает, когда остановиться раньше.
+ */
+function playVisit(engine, level, { seed, input = [], ticks, checks = [] }, assets) {
+  const { Run, REPLAY } = engine
+  const { level: whole, missing } = resolveLevel(level, assets)
+
+  if (missing.length) return undecided('missing-assets', { missing: missing.map((m) => m.asset) })
+
+  const lastInput = input.length ? input[input.length - 4] : -1
+
+  if (lastInput >= MAX_TICKS) return refused('implausible-length')
+
+  const run = new Run(whole, { mode: REPLAY, seed, input, checks })
+
+  if (run.world.missing.length) return undecided('unknown-entity', { missing: [...run.world.missing] })
+
+  let got = 0
+  let reached = false
+  run.world.on(EVENTS.progress, (e) => {
+    got += e?.delta ?? 1
+    // Однажды достигнутая цель не отбирается: в игре кнопка тоже остаётся.
+    if (got >= whole.goal) reached = true
+  })
+  // Цель «ноль» выполнена с начала.
+  if (!(whole.goal > 0)) reached = true
+
+  const limit = Math.min(MAX_TICKS, Math.max(ticks, lastInput + 1 + TAIL))
+  const step = run.clock.dt
+
+  while (!reached && run.clock.tick < limit) {
+    run.frame(step)
+    // Повтор сам останавливается через три секунды после последнего действия —
+    // зрителю дальше смотреть не на что. Но игрок мог ждать шаров и дольше.
+    run.stopped = false
+  }
+
+  const seen = { ticks: run.clock.tick, claimed: ticks, finished: reached, diverged: run.diverged }
+
+  if (!reached) {
+    // Отметки разошлись — значит, у игрока мир шёл иначе, чем здесь. Это повод
+    // разбираться с браузером, а не с игроком, и назвать это надо отдельно.
+    return refused(run.diverged === null ? 'not-finished' : 'diverged', seen)
+  }
+
+  if (run.clock.tick > ticks) return refused('wrong-time', seen)
+  if (lastInput >= ticks) return refused('input-after-finish', seen)
+
+  return { ok: true, reason: null, ...seen }
+}
+
+/**
+ * Проверить попытку главы или истории.
+ *
+ * Мало убедиться, что каждый заход честный: подделать можно и маршрут — сыграть
+ * только последний уровень и назвать это главой. Поэтому по дороге проверяется,
+ * что точка была открыта, а в конце — что пройденного хватает на категорию.
+ * Правила те же, по которым играет клиент: core/chain.js.
+ *
+ * Брошенный заход проверить нельзя: у него нет исхода, с которым сверять. Время
+ * его учитывается как заявлено. Умолчать о неудачном заходе запись позволяет, и
+ * отсюда этого не видно.
+ */
+function playChain(engine, { scope, target, category, ticks, segments, story, levels, assets }) {
+  const chapters = story?.chapters || []
+
+  if (!Array.isArray(segments) || !segments.length) return refused('no-segments')
+
+  const total = segments.reduce((sum, g) => sum + g.ticks, 0)
+
+  if (total !== ticks) return refused('wrong-time', { ticks: total, claimed: ticks })
+
+  const whole = { chapters: chapters.map((c) => c.id), start: story.start }
+  const done = new Map(chapters.map((c) => [c.id, new Set()]))
+
+  for (const [i, g] of segments.entries()) {
+    const chapter = chapters.find((c) => c.nodes.some((n) => n.id === g.nodeId))
+    const node = chapter?.nodes.find((n) => n.id === g.nodeId)
+    const level = levels.find((l) => l.id === g.levelId)
+
+    if (!node || !level || node.levelId !== g.levelId) return refused('unknown-node', { segment: i })
+    if (scope === 'chapter' && chapter.id !== target) return refused('wrong-chapter', { segment: i })
+    if (scope === 'story' && !openChapters(whole, chapters, done).includes(chapter.id)) {
+      return refused('locked-chapter', { segment: i })
+    }
+    if (!openNodes(chapter, done.get(chapter.id)).includes(node.id)) {
+      return refused('locked-level', { segment: i })
+    }
+    if (!g.finished) continue
+
+    const visit = playVisit(engine, level, g, assets)
+
+    if (!visit.ok) return { ...visit, segment: i }
+
+    done.get(chapter.id).add(node.id)
+  }
+
+  const reached = scope === 'story'
+    ? storyCategoryOf(whole, chapters, done)
+    : categoryOf(chapters.find((c) => c.id === target), done.get(target))
+
+  if (!reached) return refused('not-finished', { ticks, claimed: ticks })
+  if (category === 'hundred' && reached !== CATEGORY.FULL) return refused('wrong-category')
+
+  return { ok: true, reason: null, finished: true, ticks, claimed: ticks }
+}
+
 /**
  * Проиграть запись и сказать, что получилось на самом деле.
  *
- * Возвращает не «да/нет», а факты: дошёл ли прогон до цели, за сколько тиков и
- * разошёлся ли с контрольными отметками. Решение принимает бэкенд — он один
- * знает, чего требует конкретная таблица.
+ * Без scope — один уровень, как было до появления глав.
  */
-async function verify({ level, seed, input, ticks, rulesVersion }) {
-  if (!Number.isInteger(ticks) || ticks < 1 || ticks > MAX_TICKS) {
-    return { ok: false, reason: 'implausible-length' }
-  }
+async function verify(claim) {
+  const { ticks, rulesVersion, scope = 'level' } = claim
+
+  if (!Number.isInteger(ticks) || ticks < 1 || ticks > MAX_TICKS) return refused('implausible-length')
 
   // Прогон проигрывается на той физике, на которой игрался, а не на нынешней.
   // Иначе правка решателя объявляла бы подделками все накопленные рекорды —
@@ -41,61 +166,12 @@ async function verify({ level, seed, input, ticks, rulesVersion }) {
   const engine = await engineFor(rulesVersion)
 
   if (!engine) {
-    // Не отказ прогону, а признание, что проверить его нечем: такой версии
-    // решателя в этой сборке нет. Разница принципиальная — за наш недосмотр
-    // запись удалять нельзя.
-    return {
-      ok: false,
-      undecided: true,
-      reason: 'engine-unavailable',
-      requested: Number(rulesVersion),
-      known: knownVersions(),
-    }
+    return undecided('engine-unavailable', { requested: Number(rulesVersion), known: knownVersions() })
   }
 
-  const { Run, REPLAY } = engine
-  const run = new Run(level, { mode: REPLAY, seed, input })
-
-  // Считаем до тех пор, пока прогон не остановится сам — достигнув цели или
-  // исчерпав ввод, — и ни тиком дольше.
-  //
-  // Предел намеренно НЕ выводится из заявленного времени. Первая версия брала
-  // «заявлено плюс запас», и это отдавало проверку в руки проверяемого: назови
-  // единицу, и пересчёт остановится на сто двадцатом тике, не дойдя до места,
-  // где всё разъезжается. Число из запроса не должно влиять ни на что, кроме
-  // финального сравнения.
-  //
-  // Верхняя граница остаётся, но она наша и общая для всех: запись можно
-  // составить так, чтобы она считалась вечно, и служба, которая честно
-  // возьмётся за такую работу, перестанет успевать за настоящими.
-  const step = run.clock.dt
-
-  for (let i = 0; i < MAX_TICKS && !run.stopped; i++) run.frame(step)
-
-  const actual = run.snapshot()
-
-  // Проверять можно только законченный прогон, и это не ограничение реализации,
-  // а свойство записи. Повтор брошенной попытки останавливается там, где
-  // кончился ввод: дальше мир пошёл бы уже без игрока, и «сколько это заняло»
-  // становится вопросом без ответа. В таблицу такие и не отправляются.
-  if (!actual.finished) {
-    return { ok: false, reason: 'not-finished', finished: false, ticks: actual.ticks, claimed: ticks }
-  }
-
-  if (run.diverged !== null) {
-    // Не подделка и не ошибка игрока: пересчёт разошёлся с отметками, снятыми
-    // при записи. Назвать тик важнее, чем сказать «не сошлось».
-    return { ok: false, reason: 'diverged', diverged: run.diverged, ticks: actual.ticks, claimed: ticks }
-  }
-
-  return {
-    ok: actual.ticks === ticks,
-    reason: actual.ticks === ticks ? null : 'wrong-time',
-    finished: true,
-    ticks: actual.ticks,
-    claimed: ticks,
-    diverged: null,
-  }
+  return scope === 'level'
+    ? playVisit(engine, claim.level, claim, claim.assets || [])
+    : playChain(engine, claim)
 }
 
 const server = createServer((req, res) => {
@@ -105,12 +181,15 @@ const server = createServer((req, res) => {
     return
   }
 
+  // Кириллица в названиях не должна рваться на границе куска.
+  req.setEncoding('utf8')
   let body = ''
   req.on('data', (chunk) => {
     body += chunk
 
-    // Записи бывают большими, но не безразмерными.
-    if (body.length > 8_000_000) req.destroy()
+    // Записи бывают большими, но не безразмерными. История целиком — это десятки
+    // заходов вместе со своими уровнями, поэтому запас щедрый.
+    if (body.length > 64_000_000) req.destroy()
   })
 
   req.on('end', async () => {
