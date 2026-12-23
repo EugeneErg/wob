@@ -259,6 +259,18 @@ const spot = computed(() => {
 }
 .card.lead:hover { border-color: rgba(170, 225, 190, 0.75); }
 
+/*
+  Меню выше экрана: телефон, особенно лёжа. Раньше лишнее просто обрезалось с
+  обеих сторон, и до нижних кнопок было не добраться. Середину держат отступы, а
+  не justify-content: тот при нехватке места уводит верх за край, куда не
+  прокрутить.
+*/
+@media (max-width: 720px), (max-height: 760px) {
+  .content { box-sizing: border-box; justify-content: flex-start; overflow-y: auto; padding-top: 58px; padding-bottom: 24px; }
+  .content > * { flex-shrink: 0; }
+  .content > :first-child { margin-top: auto; }
+  .content > :last-child { margin-bottom: auto; }
+}
 @media (max-width: 720px) {
   .veil { background: linear-gradient(180deg, var(--ink) 30%, rgba(11, 16, 20, 0.75) 100%); }
 }
