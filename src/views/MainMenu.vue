@@ -1,102 +1,59 @@
 <template>
-  <div class="menu">
-    <WorldCanvas class="bg" :level="demo" />
-    <div class="veil" />
-
-    <AccountBadge class="badge" />
-
-    <!-- Вход без Google: виден только при включённом VITE_DEV_LOGIN. -->
-    <button
-      v-if="devLogin && session.status !== 'signed-in'"
-      class="btn small devlogin"
-      @click="signInAsDeveloper()"
-    >
-      Войти как разработчик
-    </button>
-
-    <div class="content">
-      <p class="eyebrow">Verlet physics · SVG · Vue</p>
-      <h1 class="title">GOO</h1>
-      <p class="lede">
-        Build towers out of living balls and walk them to the pipe.<br />
-        The ones drifting behind this text can be dragged too.
-      </p>
-
-      <!--
-        Continue comes first and looks like the answer, because for anyone who
-        has played before it is the answer. Making a returning player pick their
-        story and chapter again every evening is a toll on the way back in.
-
-        It is absent for a first-time player rather than disabled: an empty
-        Continue button is a promise the game cannot keep yet.
-      -->
-      <button v-if="spot" class="resume" @click="$emit('resume', spot)">
-        <span class="resume-label">Continue</span>
-        <span class="resume-where">{{ spot.chapterTitle || spot.storyTitle }}</span>
-        <span v-if="spot.chapterTitle" class="resume-sub">{{ spot.storyTitle }}</span>
-      </button>
-
-      <nav class="cards">
-        <button class="card" :class="{ lead: !spot }" @click="$emit('go', 'play')">
-          <h2>Play</h2>
-          <p>Stories made of chapters, chapters made of levels. Come back whenever — progress is kept.</p>
-        </button>
-
-        <!--
-          Speedrunning already worked, but it lived on a small button inside
-          each story card, so nobody who was not already looking for it ever
-          found it. A whole way of playing deserves to be visible from the
-          front door.
-        -->
-        <button class="card" @click="$emit('go', 'speedrun')">
-          <h2>Speedrun</h2>
-          <p>One unbroken attempt against the clock — any% or 100%. Every run is recorded and can be watched back.</p>
-        </button>
-
-        <button class="card" @click="$emit('go', 'create')">
-          <h2>Create</h2>
-          <p>Draw terrain, wire up contraptions, lay out a chapter map. Share the result as a file.</p>
-        </button>
-
-        <!-- Вход. Ваша карточка; настоящая кнопка Google лежит поверх неё. -->
-        <div v-if="canSignIn" class="card signin">
-          <h2>Sign in with Google</h2>
-          <p>Keep your stories and progress across devices.</p>
-
+  <!--
+    Главная — уровень, а не список кнопок. Пришедший впервые понимает игру
+    руками раньше, чем прочтёт хоть слово, и для этого не нужен ни вход, ни
+    выпущенная история.
+  -->
+  <div class="home">
+    <div class="site">
+      <header class="top">
+        <span class="name">wob</span>
+        <AccountBadge v-if="session.status === 'signed-in'" />
+        <template v-else>
           <!--
-            Кнопка Google, растянутая на всю карточку и прозрачная.
-
-            Google не даёт свою кнопку оформить, а кликать должна именно она:
-            собственная кнопка запускала One Tap, который глохнет, и клик молча
-            ничего не делал. Прошлая попытка — показать кнопку Google рядом —
-            дала две кнопки с одной надписью, из которых работала вторая.
-
-            Так карточка выглядит как ваша, а нажимается настоящая кнопка. Цена
-            честная: вёрстка держится на том, что виджет Google занимает
-            прямоугольник целиком, и если Google его переделает, кликабельная
-            область может разъехаться.
+            Наша кнопка, а поверх неё прозрачная настоящая: Google не даёт свою
+            оформить, а нажата должна быть именно она. Настоящая шире и обрезана
+            по краям нашей.
           -->
-          <div ref="host" class="gbtn" />
-        </div>
+          <span v-if="canSignIn" class="enter">
+            <span class="face" aria-hidden="true">{{ t.signIn }}</span>
+            <span ref="host" class="gbtn" />
+          </span>
+          <!-- Вход без Google: виден только при включённом VITE_DEV_LOGIN. -->
+          <button v-if="devLogin" class="plain" @click="signInAsDeveloper()">Войти как разработчик</button>
+        </template>
+      </header>
 
-        <!--
-          Only for people with an account, because that is the only place
-          awards exist. Offering it to a signed-out visitor would be a menu item
-          that answers "sign in first".
-        -->
-        <button v-if="session.status === 'signed-in'" class="card" @click="$emit('go', 'awards')">
-          <h2>Achievements</h2>
-          <p>What you have earned for playing, racing and building — and how you stand against everyone.</p>
-        </button>
+      <div class="say" aria-live="polite">
+        <h1>{{ reached ? t.done : t.reach }}</h1>
+        <p>{{ reached ? t.doneNext : t.reachHow }}</p>
+      </div>
 
-        <button class="card quiet" @click="$emit('go', 'settings')">
-          <h2>Settings</h2>
-          <p>Frame rate.</p>
-        </button>
-      </nav>
-
-      <p v-if="session.error" class="err">{{ session.error }}</p>
+      <div class="scene" role="img" :aria-label="t.scene" @pointerdown.capture="asleep = false">
+        <WorldCanvas bare :level="home" :recolor="PAINT" :paused="asleep" @progress="reached = true" />
+      </div>
     </div>
+
+    <nav class="dock">
+      <!--
+        Продолжить — главный ответ для того, кто уже играл. Для новичка его нет
+        вовсе: пустое «Продолжить» обещало бы то, чего нет.
+      -->
+      <button v-if="spot" class="go" @click="$emit('resume', spot)">
+        {{ t.resume }}<small>{{ spot.chapterTitle || spot.storyTitle }}</small>
+      </button>
+      <button :class="spot ? 'side' : 'go'" @click="$emit('go', 'play')">{{ t.play }}</button>
+      <button class="side" @click="$emit('go', 'speedrun')">{{ t.speedrun }}</button>
+      <button class="side" @click="$emit('go', 'create')">{{ t.create }}</button>
+
+      <p class="rest">
+        <!-- Достижения есть только у вошедших: остальным эта кнопка отвечала бы
+             «сначала войдите». -->
+        <button v-if="session.status === 'signed-in'" class="quiet" @click="$emit('go', 'awards')">{{ t.awards }}</button>
+        <button class="quiet" @click="$emit('go', 'settings')">{{ t.settings }}</button>
+      </p>
+      <p v-if="session.error" class="err">{{ session.error }}</p>
+    </nav>
   </div>
 </template>
 
@@ -104,14 +61,34 @@
 import WorldCanvas from '../components/WorldCanvas.vue'
 import AccountBadge from '../components/AccountBadge.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import demo from '../levels/menu.json' // the menu background is an ordinary level
+import '@fontsource/dela-gothic-one/cyrillic-400.css'
+import '@fontsource/dela-gothic-one/latin-400.css'
+import '@fontsource-variable/golos-text'
+import home from '../levels/home.json'
+import { wordsFor } from '../core/words.js'
 import { lastSpot } from '../core/recent.js'
 import { chapter as getChapter, story as getStory } from '../core/library.js'
 import { devLogin, refresh, renderSignInButton, session, signInAsDeveloper } from '../core/session.js'
 
 defineEmits(['go', 'resume'])
 
+const t = wordsFor(globalThis.navigator?.language)
+
 const host = ref(null)
+
+// The front page is a level, and it is played like any other: the first ball to
+// make it into the pipe is the win.
+const reached = ref(false)
+
+// The tower sways by itself. For someone who asked for less motion it stands
+// still until they touch it.
+const asleep = ref(!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+
+// Entities are painted for a dark sky; here the ground is yellow.
+const INK = '#1b1408'
+const PAINT = {
+  '#7a2f14': INK, '#20140d': INK, '#2f5c78': INK, '#8fe0ff': '#d42a12', '#ffd9a0': 'none', '#c0563a': '#d42a12',
+}
 
 onMounted(refresh)
 
@@ -171,107 +148,107 @@ const spot = computed(() => {
 </script>
 
 <style scoped>
-.menu { position: absolute; inset: 0; overflow: hidden; }
-.bg { position: absolute; inset: 0; }
-.devlogin { position: absolute; top: 18px; left: 20px; z-index: 4; }
-.badge { position: absolute; top: 14px; right: 16px; z-index: 3; }
-.veil {
-  position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, var(--ink) 0%, rgba(11, 16, 20, 0.92) 32%, rgba(11, 16, 20, 0) 62%);
-}
-.content {
-  position: relative; height: 100%;
-  display: flex; flex-direction: column; justify-content: center;
-  gap: 14px; padding: 0 clamp(24px, 7vw, 110px); max-width: 720px;
-  pointer-events: none;
-}
-.content > * { pointer-events: auto; }
-.eyebrow {
-  font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.28em;
-  text-transform: uppercase; color: var(--muted); margin: 0;
-}
-.title {
-  font-family: var(--font-display); font-size: clamp(64px, 13vw, 140px);
-  line-height: 0.82; margin: 0; letter-spacing: -0.03em; color: var(--text);
-  text-shadow: 0 0 60px rgba(226, 112, 74, 0.25);
-}
-.title::after {
-  content: ''; display: block; width: 96px; height: 6px; margin-top: 18px;
-  background: var(--goo); border-radius: 3px;
-}
-.lede { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; max-width: 46ch; }
+/*
+  Две краски и одна сигнальная: жёлтое поле, чернила, красное — то, что можно
+  взять, и то, что тянет. Смелость вся в поле и заголовке, остальное молчит.
+*/
+.home {
+  --yellow: #ffc629;
+  --black: #1b1408;
+  --dock-line: #8a7a52;
 
-.resume {
-  display: block; width: 100%; max-width: 430px; text-align: left;
-  padding: 13px 18px; cursor: pointer; font: inherit; color: var(--text);
-  background: linear-gradient(135deg, rgba(120, 180, 140, 0.22), rgba(60, 110, 90, 0.16));
-  border: 1px solid rgba(140, 200, 160, 0.42); border-radius: 14px;
-  transition: border-color 0.15s, transform 0.15s;
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  background: var(--yellow); color: var(--black);
+  font-family: 'Golos Text Variable', system-ui, sans-serif;
 }
-.resume:hover { border-color: rgba(170, 225, 190, 0.75); transform: translateY(-1px); }
-.resume-label {
-  display: block; font-family: var(--font-mono); font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase; color: #a8dcb8;
-}
-.resume-where { display: block; font-family: var(--font-display); font-size: 21px; margin-top: 2px; }
-.resume-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.site { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 
-.cards { display: flex; flex-direction: column; gap: 8px; max-width: 430px; }
-.card {
-  text-align: left; padding: 12px 18px; cursor: pointer; font: inherit; color: var(--text);
-  background: rgba(16, 26, 32, 0.72); border: 1px solid var(--line); border-radius: 12px;
-  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+.top {
+  position: absolute; z-index: 3; left: 20px; top: 12px;
+  display: flex; align-items: center; gap: 14px; min-height: 44px;
 }
-.card:hover {
-  border-color: rgba(160, 190, 210, 0.5); background: rgba(22, 36, 44, 0.85);
-  transform: translateY(-1px);
+.name { font-family: 'Dela Gothic One', sans-serif; font-size: 22px; }
+.enter { position: relative; display: inline-block; height: 44px; overflow: hidden; border-radius: 8px; }
+.face, .plain {
+  display: flex; align-items: center; height: 44px; padding: 0 14px;
+  border: 2px solid var(--black); border-radius: 8px;
+  background: transparent; color: var(--black); font: inherit; font-size: 15px; font-weight: 600;
 }
-.card h2 { margin: 0; font-family: var(--font-display); font-size: 19px; }
-.card p { margin: 3px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.enter:hover .face, .plain:hover { background: var(--black); color: var(--yellow); }
+.enter:focus-within { outline: 3px solid var(--black); outline-offset: 2px; }
+.plain { cursor: pointer; }
+.gbtn { position: absolute; inset: 0 auto 0 0; width: 220px; opacity: 0.011; }
 
-.card[disabled] { opacity: 0.6; cursor: default; }
+/* Значок аккаунта нарисован для тёмных экранов. */
+.top :deep(.badge) { min-height: 44px; padding: 0 14px 0 8px; font-size: 15px; background: var(--black); border-color: var(--black); color: #fff; }
+
+.top :deep(.menu) { left: 0; right: auto; }
+
+.say { position: absolute; z-index: 2; left: 20px; top: 70px; pointer-events: none; }
+.say h1 {
+  margin: 0; font: 400 clamp(38px, 11.2vw, 44px)/1.04 'Dela Gothic One', sans-serif; white-space: pre-line;
+}
+.say p { margin: 10px 0 0; width: 212px; font-size: 16px; line-height: 1.38; font-weight: 500; }
 
 /*
-  The mark sits on the heading's baseline row rather than above it, so the card
-  keeps the same shape as its neighbours — the only difference is that this one
-  says who you are signing in with.
+  Сцена стоит на верхнем краю чёрной полосы: полоска земли уходит под него. Верх
+  обрезается, и это задумано — труба приходит из-за края экрана.
 */
-.signin h2 { display: flex; align-items: center; gap: 9px; }
-.signin { position: relative; }
-
-/* Поверх карточки целиком и невидимо: клик достаётся кнопке Google, а видно
-   при этом карточку. */
-.gbtn {
-  position: absolute; inset: 0; opacity: 0; overflow: hidden;
+.scene {
+  position: absolute; right: 0; bottom: 0; width: min(100%, 560px);
+  aspect-ratio: 780 / 1280; transform: translateY(calc(3.125% + 2px));
 }
-.gbtn > * { width: 100% !important; height: 100% !important; }
-.err { max-width: 430px; margin: 0; font-size: 12px; color: #e0736b; }
 
-/* Settings is present but not competing: same shape, less contrast. */
-.card.quiet { background: rgba(16, 26, 32, 0.5); }
-.card.quiet h2 { font-size: 16px; color: var(--muted); }
-.card.quiet:hover h2 { color: var(--text); }
-
-/* With nothing to continue, Play carries the weight of the first click. */
-.card.lead {
-  background: linear-gradient(135deg, rgba(120, 180, 140, 0.2), rgba(60, 110, 90, 0.14));
-  border-color: rgba(140, 200, 160, 0.42);
+.dock {
+  flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  padding: 16px 20px max(10px, env(safe-area-inset-bottom)); background: var(--black); color: #fff;
 }
-.card.lead:hover { border-color: rgba(170, 225, 190, 0.75); }
-
-/*
-  Меню выше экрана: телефон, особенно лёжа. Раньше лишнее просто обрезалось с
-  обеих сторон, и до нижних кнопок было не добраться. Середину держат отступы, а
-  не justify-content: тот при нехватке места уводит верх за край, куда не
-  прокрутить.
-*/
-@media (max-width: 720px), (max-height: 760px) {
-  .content { box-sizing: border-box; justify-content: flex-start; overflow-y: auto; padding-top: 58px; padding-bottom: 24px; }
-  .content > * { flex-shrink: 0; }
-  .content > :first-child { margin-top: auto; }
-  .content > :last-child { margin-bottom: auto; }
+.dock button { font: inherit; cursor: pointer; }
+.go {
+  grid-column: 1 / -1; min-height: 54px; padding: 6px 16px; border: 0; border-radius: 8px;
+  background: var(--yellow); color: var(--black); font-size: 18px !important; font-weight: 650 !important;
 }
-@media (max-width: 720px) {
-  .veil { background: linear-gradient(180deg, var(--ink) 30%, rgba(11, 16, 20, 0.75) 100%); }
+.go:hover { background: #ffd763; }
+.go small { display: block; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side {
+  min-height: 46px; padding: 0 12px; border: 2px solid var(--dock-line); border-radius: 8px;
+  background: transparent; color: #fff; font-size: 16px !important; font-weight: 600 !important;
+}
+.side:hover { border-color: var(--yellow); }
+.rest { grid-column: 1 / -1; margin: 0; display: flex; gap: 22px; }
+.quiet { min-height: 40px; padding: 0; border: 0; background: none; color: #ffdf85; font-size: 15px !important; }
+.quiet:hover { text-decoration: underline; }
+.dock button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.err { grid-column: 1 / -1; margin: 0; font-size: 14px; color: #ffb4a3; }
+
+/* С «Продолжить» кнопок сбоку три: последняя занимает ряд, а не висит одна. */
+.go + .side + .side + .side { grid-column: 1 / -1; }
+
+@media (min-width: 700px) and (min-height: 521px) {
+  .say h1 { font-size: 76px; }
+  .say p { width: 330px; margin-top: 16px; font-size: 19px; }
+}
+
+/* Низкий экран: телефон лёжа. Сверху вниз не помещается, ставим рядом. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .home { display: grid; grid-template-columns: minmax(280px, 40%) 1fr; }
+  .site { order: 2; }
+  .dock { align-content: center; overflow-y: auto; }
+  .say h1 { font-size: 30px; }
+  .say p { width: 200px; font-size: 14px; }
+  .scene { width: min(100%, 400px); }
+}
+
+@media (min-width: 900px) and (min-height: 521px) {
+  .top { left: 6vw; top: 24px; }
+  .name { font-size: 28px; }
+  .say { left: 6vw; top: 104px; }
+  .say h1 { font-size: clamp(56px, 7vw, 104px); }
+  .say p { width: 380px; margin-top: 18px; font-size: 20px; }
+  .scene { right: 6vw; }
+  .dock { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px 6vw; }
+  .go { min-width: 220px; }
+  .side { min-height: 54px; padding: 0 22px; }
+  .rest { margin-left: auto; }
 }
 </style>

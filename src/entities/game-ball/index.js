@@ -1021,8 +1021,6 @@ export default defineEntity({
     const blink = !!data.blinkColor
       && ((rt?.now ?? 0) + (rt?.phase ?? 0) * beat) % beat < 0.12
 
-    const ex = r * 0.36, ey = -r * 0.18
-
     // --- части ---------------------------------------------------------------
     // Спрайты поверх тела. Часть видна, если её список поз пуст или содержит
     // текущую, — так же, как в исходнике, где две трети частей списка не имеют
@@ -1175,9 +1173,7 @@ export default defineEntity({
 
     if (rt?.asleep) {
       // спит: закрытые глаза и zZ
-      for (const s of [-1, 1]) {
-        out.push({ k: 'line', layer, x1: x + s * ex - r * 0.22, y1: y + ey, x2: x + s * ex + r * 0.22, y2: y + ey, stroke: '#20140d', sw: 2, cap: 'round' })
-      }
+      out.push({ k: 'line', layer, x1: x - r * 0.4, y1: y, x2: x + r * 0.4, y2: y, stroke: '#20140d', sw: 2.5, cap: 'round' })
       out.push({ k: 'text', layer, x: x + r * 1.1, y: y - r * 1.0, text: 'zZ', size: r * 1.1, fill: '#cfe0e8', anchor: 'start', opacity: 0.75 })
       return out
     }
@@ -1201,10 +1197,12 @@ export default defineEntity({
     }
 
     if (st !== 'built' || rt?.hover) {
-      for (const s of [-1, 1]) {
-        out.push({ k: 'circle', layer, x: x + s * ex, y: y + ey, r: r * 0.33, fill: '#fff' })
-        out.push({ k: 'circle', layer, x: x + s * ex + look.x * r * 0.12, y: y + ey + look.y * r * 0.12, r: r * 0.15, fill: '#20140d' })
-      }
+      // Глаз один и во весь шар. Пара круглых глаз на чёрной капле — чужая
+      // примета; этот вид свой.
+      // Плющится вместе с телом, иначе на бегу торчал бы наружу.
+      const [ew, eh] = [r * (1 + sq), r * (1 - sq)]
+      out.push({ k: 'ellipse', layer, x: x + look.x * ew * 0.12, y: y + look.y * eh * 0.12, rx: ew * 0.62, ry: eh * 0.62, fill: '#fff' })
+      out.push({ k: 'ellipse', layer, x: x + look.x * ew * 0.38, y: y + look.y * eh * 0.38, rx: ew * 0.27, ry: eh * 0.27, fill: '#20140d' })
     }
     return out
   },

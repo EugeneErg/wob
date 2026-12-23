@@ -25,6 +25,15 @@
     <p v-else-if="mode === 'edit' && !list.length" class="state">
       Nothing here yet. Press “New story” to start one.
     </p>
+    <!-- Гостю каталог показывает только канон, а его может ещё не быть. Пустой
+         экран читался бы как поломка. -->
+    <div v-else-if="mode === 'play' && !list.length" class="state">
+      <template v-if="session.status === 'signed-in'">Nobody has published a story yet. Make the first one.</template>
+      <template v-else>
+        Published stories open once you sign in. A level somebody sent you by a link plays without it.
+        <SignInPrompt>Sign in to see every story.</SignInPrompt>
+      </template>
+    </div>
 
     <template v-for="group in groups" :key="group.key">
       <h3 v-if="mode === 'play' && group.items.length" class="group">
@@ -98,7 +107,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import SignInPrompt from '../components/SignInPrompt.vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as lib from '../core/library.js'
 import { loadCatalog, loadStory } from '../core/catalog.js'
 import { pullLibrary } from '../core/cloud.js'
@@ -203,7 +213,7 @@ const failed = ref(null)
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
-onMounted(async () => {
+async function load() {
   if (props.mode === 'edit') {
     // Черновики автора лежат в аккаунте, а не в браузере. Комментарий здесь
     // раньше утверждал обратное — «свои черновики, которые живут здесь», — и
@@ -250,7 +260,11 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(load)
+// Signing in right here changes what there is to see.
+watch(() => session.status, (now) => { if (now === 'signed-in') load() })
 
 const preview = ref(false)
 const persist = () => lib.save()
@@ -350,7 +364,7 @@ function factory() {
   background: linear-gradient(var(--ink) 70%, transparent);
 }
 .bar h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 26px; }
-.state { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+.state { margin: 16px clamp(16px, 4vw, 44px); max-width: 520px; font-size: 15px; line-height: 1.45; color: var(--muted); }
 .state.err { color: #e0736b; }
 
 .group {
