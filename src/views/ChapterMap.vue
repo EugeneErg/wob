@@ -237,6 +237,10 @@
             <button class="item sr" @click="startLevel(selectedNode, true)">Speedrun this level</button>
           </template>
           <button class="item" @click="$emit('runs', { kind: 'level', targetId: selectedNode.levelId })">My runs</button>
+          <ShareLink
+            v-if="releaseId && session.status === 'signed-in'"
+            :key="selectedNode.levelId" :release-id="releaseId" :level-id="selectedNode.levelId"
+          />
         </div>
 
         <p v-if="!nodes.length" class="empty">
@@ -325,6 +329,7 @@ import {
 import { makeLevel, makePoint } from '../core/making.js'
 import { saveLevel as pushLevel } from '../core/authoring.js'
 import { session } from '../core/session.js'
+import ShareLink from '../components/ShareLink.vue'
 import CreateSheet from '../components/CreateSheet.vue'
 import { coverStyle } from '../core/fileio.js'
 import { endingNodes, openNodes } from '../core/chain.js'
@@ -1084,4 +1089,5 @@ const endings = computed(() => (tick.value, ch.value ? names(endingNodes(ch.valu
   padding: 8px 12px; border-top: 1px solid var(--line);
   font-family: var(--font-mono); font-size: 10.5px; color: var(--muted);
 }
+.menu .share { padding: 9px 12px; }
 </style>

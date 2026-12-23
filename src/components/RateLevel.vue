@@ -17,7 +17,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { rateLevel } from '../core/records.js'
 import { session } from '../core/session.js'
 
@@ -34,8 +34,9 @@ const error = ref(null)
 
 // Asked only of people who can actually answer: signed in, and playing a
 // published version. A draft has no release to attach an opinion to, and a
-// signed-out visitor has one level — rating it would be a survey of one.
-const visible = ref(!!props.releaseId && session.status === 'signed-in')
+// signed-out visitor has one level — rating it would be a survey of one. Worked
+// out live, because it is possible to sign in on this very card.
+const visible = computed(() => !!props.releaseId && session.status === 'signed-in')
 
 async function send(rating) {
   busy.value = true

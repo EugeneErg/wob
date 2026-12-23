@@ -233,7 +233,7 @@ const known = new Map()
  * Зовётся оттуда, где содержимое и так приезжает целиком, — при открытии
  * истории из каталога. Отдельного запроса ради этого нет и быть не должно.
  */
-export function noteRelease(bundle) {
+export function noteRelease(bundle, { partial = false } = {}) {
   if (!bundle?.releaseId) return null
 
   const rel = {
@@ -245,6 +245,8 @@ export function noteRelease(bundle) {
     chapters: bundle.chapters || [],
     levels: bundle.levels || [],
     rules: RULES_VERSION,
+    // Один уровень, пришедший по ссылке, а не выпуск целиком.
+    partial,
   }
 
   known.set(rel.id, rel)
@@ -266,7 +268,9 @@ export const release = (id) => known.get(id) || null
  */
 export function releaseOfStory(storyId) {
   for (const rel of known.values()) {
-    if (rel.storyId === storyId) return rel
+    // Обрубок из одного уровня историю не представляет, да и версия у ссылки
+    // может быть старше той, что выдают в каталоге.
+    if (rel.storyId === storyId && !rel.partial) return rel
   }
 
   return null

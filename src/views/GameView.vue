@@ -22,7 +22,7 @@
     />
 
     <div class="hud">
-      <button class="btn ghost small" @click="leave">← Levels</button>
+      <button class="btn ghost small" @click="leave">← {{ link ? 'Menu' : 'Levels' }}</button>
 
       <!-- The goal is met, but the player decides: until this is pressed you can
            carry on and send more balls than required. -->
@@ -198,16 +198,23 @@
         <p class="result">{{ clock }}<span v-if="best" class="best">best: {{ best }}</span></p>
         <p v-if="rewound && releaseId" class="note">Rewound along the way, so this time stays off the leaderboard.</p>
         <div class="row">
-          <button class="btn primary" @click="leave">To the map</button>
+          <button class="btn primary" @click="leave">{{ link ? 'To the menu' : 'To the map' }}</button>
           <button class="btn" @click="restart">Again</button>
         </div>
+
+        <SignInPrompt v-if="unsent">Sign in to put this time on the leaderboard.</SignInPrompt>
+        <p v-else-if="sent" class="note">Sent. It appears on the leaderboard once the server has replayed it.</p>
+
+        <p v-if="mode === 'play' && releaseId && (link || session.status === 'signed-in')" class="share">
+          <ShareLink :release-id="releaseId" :level-id="playLevel.id" :known="link" />
+        </p>
 
         <!--
           Asked here and nowhere else. This is the one moment the player has
           just experienced the level and has an opinion worth having; a rating
           prompt anywhere else is asking someone to remember how they felt.
         -->
-        <RateLevel v-if="mode !== 'replay'" :release-id="releaseId" :level-id="playLevel.id" />
+        <RateLevel v-if="mode !== 'replay' && !(link && rewound)" :release-id="releaseId" :level-id="playLevel.id" />
       </div>
     </transition>
   </div>
@@ -215,6 +222,8 @@
 
 <script setup>
 import { ref, shallowRef, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import ShareLink from '../components/ShareLink.vue'
+import SignInPrompt from '../components/SignInPrompt.vue'
 import RateLevel from '../components/RateLevel.vue'
 import { CATEGORY, SCOPE, rankable, submitRun } from '../core/records.js'
 import { resolveLevel } from '../core/assets.js'
@@ -245,6 +254,9 @@ const props = defineProps({
   chained: { type: Boolean, default: false },
   // Ролик после победы: ссылка на носитель, поставленная точке на карте.
   film: { type: String, default: '' },
+  // The address this level was opened by, when it was opened by a link. There is
+  // no map around it then, and no saved game it could be progress in.
+  link: { type: String, default: null },
   // where the speedrun began — ends up in the debug dump
   srScope: { type: String, default: null },
 })
@@ -298,6 +310,14 @@ const saved = ref(false)
 // The attempt was rewound along the way, so it does not go on the board. Said on
 // the card: a time that silently never appears looks like a lost one.
 const rewound = ref(false)
+// A run good enough for the board that has nobody's name on it yet. Kept until
+// the player signs in, which they can do right on the card.
+const unsent = shallowRef(null)
+const sent = ref(false)
+
+watch(() => session.status, (status) => {
+  if (status === 'signed-in' && unsent.value) publishRun(unsent.value)
+})
 
 // A replay runs on the version it was recorded against, not the current one.
 // The level is not stored in the recording — there is a reference to the
@@ -444,13 +464,13 @@ async function finishNow() {
   // Only ordinary play writes overall progress. In a speedrun past
   // achievements do not count: what is open is exactly what this attempt has
   // opened, or a chapter could be started from the middle on an old save.
-  if (!props.speedrun) markDone(props.level.id)
+  if (!props.speedrun && !props.link) markDone(props.level.id)
   emit('finished', props.level.id)
 
   // Отличие сверх прохождения. Считать нечего: снимок попытки уже несёт и
   // тики, и ходы, а собранное — это цель. Здесь только сравнение с порогом.
   const snap = canvas.value?.snapshot()
-  if (!props.speedrun && earned(playLevel.value.extra, { ...snap, collected: collected.value })) {
+  if (!props.speedrun && !props.link && earned(playLevel.value.extra, { ...snap, collected: collected.value })) {
     markEarned(props.level.id)
   }
 
@@ -497,7 +517,8 @@ async function store() {
  * in that moment.
  */
 async function publishRun(snap) {
-  if (!rankable(snap) || !props.releaseId || session.status !== 'signed-in') return
+  if (!rankable(snap) || !props.releaseId) return
+  if (session.status !== 'signed-in') { unsent.value = snap; return }
 
   try {
     await submitRun(props.releaseId, {
@@ -510,7 +531,13 @@ async function publishRun(snap) {
       input: snap.input || [],
       checks: snap.checks || [],
     })
+    unsent.value = null
+    sent.value = true
   } catch (e) {
+    // The session ran out while they were playing: that is a reason to ask them
+    // to sign in, not to lose the time.
+    unsent.value = e.status === 401 ? snap : null
+
     // Nothing useful to tell the player — the run is safe locally either way.
     // But a refusal that leaves no trace at all hides our own mistakes.
     console.warn('The run was not accepted by the leaderboard:', e)
@@ -568,6 +595,8 @@ function restart() {
   won.value = false
   reached.value = false
   saved.value = false
+  unsent.value = null
+  sent.value = false
   paused.value = false
   canvas.value.restart()
 }
@@ -739,6 +768,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onHidden)
 .hint-rw { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
 .note { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin: 14px 0 0; }
 .result + .note { margin: 0 0 16px; }
+.panel .share { margin: 14px 0 0; }
 .pop-enter-active { transition: all 0.35s cubic-bezier(0.2, 1.3, 0.4, 1); }
 .pop-enter-from { opacity: 0; transform: translateY(20px) scale(0.96); }
 </style>
