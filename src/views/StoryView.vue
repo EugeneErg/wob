@@ -34,9 +34,25 @@
         >
           <g :transform="grow(spot)">
             <image
+              v-if="spot.icon"
               :href="spot.icon"
               :x="spot.x" :y="spot.y" :width="spot.w" :height="spot.h"
             />
+            <!--
+              Глава без картинки — карточка с названием. Картинка у главы
+              необязательна, а войти в неё надо всё равно: раньше такие главы
+              здесь пропускались, и историю без картинок нельзя было начать.
+            -->
+            <template v-else>
+              <rect
+                class="plain" :rx="spot.h * 0.08"
+                :x="spot.x" :y="spot.y" :width="spot.w" :height="spot.h"
+              />
+              <text
+                v-if="spot.open" class="label" :font-size="spot.label"
+                :x="spot.x + spot.w / 2" :y="spot.y + spot.h / 2"
+              >{{ spot.title }}</text>
+            </template>
             <!--
               Область нажатия. Пока контур не посчитан — прямоугольник: история
               открывается сразу, а не ждёт, пока обведутся все картинки.
@@ -61,7 +77,7 @@
 
       <p v-if="named" class="name">{{ named }}</p>
       <p v-if="!spots.length" class="empty">
-        У этой истории ещё нет ни одной главы с картинкой.
+        В этой истории ещё нет ни одной главы.
       </p>
     </div>
   </div>
@@ -93,7 +109,7 @@ import { computed, ref, watch } from 'vue'
 import { story as getStory, chaptersOf, isDone } from '../core/library.js'
 import { openChapters, doneByChapter } from '../core/chain.js'
 import { outlineOf } from '../core/outline.js'
-import { backdropOf, boardBox } from '../core/board.js'
+import { backdropOf, boardBox, labelSize, placeOf } from '../core/board.js'
 
 const props = defineProps({
   storyId: { type: String, default: '' },
@@ -136,21 +152,22 @@ const open = computed(() => new Set(
 ))
 
 const spots = computed(() => chapters.value
-  .filter((c) => c.icon && c.canvas)
-  .map((c) => {
+  .map((c, i) => {
     const hit = hits.value.get(c.icon)
+    const at = placeOf(c, i)
 
     return {
       id: c.id,
       title: c.title,
       icon: c.icon,
-      x: c.canvas.x, y: c.canvas.y, w: c.canvas.w, h: c.canvas.h,
+      ...at,
+      label: labelSize(c.title, at),
       open: open.value.has(c.id),
       hit: hit?.d || '',
       // Контур считается в пикселях своей картинки, а глава лежит в единицах
       // доски. Поэтому фигура переносится в её угол и сжимается до него.
       fit: hit
-        ? `translate(${c.canvas.x} ${c.canvas.y}) scale(${c.canvas.w / hit.w} ${c.canvas.h / hit.h})`
+        ? `translate(${at.x} ${at.y}) scale(${at.w / hit.w} ${at.h / hit.h})`
         : '',
     }
   }))
@@ -197,7 +214,7 @@ function enter(spot) {
 */
 watch(spots, async (list) => {
   for (const spot of list) {
-    if (hits.value.has(spot.icon)) continue
+    if (!spot.icon || hits.value.has(spot.icon)) continue
 
     const found = await outlineOf(spot.icon)
     if (found) hits.value = new Map(hits.value).set(spot.icon, found)
@@ -256,6 +273,14 @@ watch(spots, async (list) => {
   силуэт, а не прямоугольник вокруг него.
 */
 .spot.shut image { filter: brightness(0); }
+
+/* Глава без картинки. Закрытая — та же чёрная фигура, что и у картинки. */
+.plain { fill: #1b2a34; stroke: #4c93c4; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.spot.shut .plain { fill: #000; stroke: #1c2730; }
+.label {
+  fill: #eaf2f6; font-family: var(--font-display); font-weight: 600;
+  text-anchor: middle; dominant-baseline: central; pointer-events: none;
+}
 
 .spot > g { transition: transform 120ms ease; }
 
