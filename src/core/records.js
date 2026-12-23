@@ -27,11 +27,30 @@ export function leaderboard(releaseId, { scope, target = null, category = CATEGO
 }
 
 /**
+ * Заход в том виде, в каком его ждёт сервер.
+ *
+ * Поля названы поимённо: дорожка камеры большая, на исход не влияет и нужна
+ * только зрителю, так что ехать ей незачем.
+ */
+const segmentOf = (g) => ({
+  levelId: g.levelId,
+  nodeId: g.nodeId,
+  seed: g.seed,
+  ticks: g.ticks,
+  finished: !!g.finished,
+  input: g.input || [],
+  checks: g.checks || [],
+})
+
+/**
  * Отправить прогон.
  *
  * Уходит запись ввода и сид, а не только время. Это и делает время проверяемым:
  * тот же ввод через ту же физику даёт тот же исход, поэтому сервер сможет
  * пересчитать результат вместо того, чтобы поверить в него.
+ *
+ * У главы и истории одного ввода нет: это цепочка заходов, и у каждого свой мир,
+ * свой сид и свой ввод. Они и уходят — в segments.
  */
 export function submitRun(releaseId, run) {
   return api.post(`/api/releases/${releaseId}/records`, {
@@ -42,6 +61,8 @@ export function submitRun(releaseId, run) {
     seed: run.seed,
     rulesVersion: String(run.rulesVersion),
     input: run.input || [],
+    checks: run.checks || [],
+    segments: (run.segments || []).map(segmentOf),
   })
 }
 
