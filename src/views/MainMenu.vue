@@ -34,13 +34,13 @@
       </div>
     </div>
 
-    <nav class="dock">
+    <nav class="dock" :class="{ back: spot }">
       <!--
         Продолжить — главный ответ для того, кто уже играл. Для новичка его нет
         вовсе: пустое «Продолжить» обещало бы то, чего нет.
       -->
       <button v-if="spot" class="go" @click="$emit('resume', spot)">
-        {{ t.resume }}<small>{{ spot.chapterTitle || spot.storyTitle }}</small>
+        {{ t.resume }}<small v-if="spot.chapterTitle || spot.storyTitle">{{ spot.chapterTitle || spot.storyTitle }}</small>
       </button>
       <button :class="spot ? 'side' : 'go'" @click="$emit('go', 'play')">{{ t.play }}</button>
       <button class="side" @click="$emit('go', 'speedrun')">{{ t.speedrun }}</button>
@@ -126,23 +126,21 @@ watch([canSignIn, host], async ([can, el]) => {
   }
 }, { immediate: true })
 
-// Resolved against the library each time the menu opens, so a bookmark left
-// pointing at a story that has since been deleted simply does not appear,
-// rather than offering to continue into nothing.
+// The library knows the current names, the bookmark remembers yesterday's. The
+// story itself is fetched on the press: whether it is still there is the
+// server's to say, and App.vue drops the bookmark when it is not.
 const spot = computed(() => {
   const saved = lastSpot()
   if (!saved) return null
 
   const story = getStory(saved.storyId)
-  if (!story) return null
-
   const chapter = saved.chapterId ? getChapter(saved.chapterId) : null
 
   return {
-    storyId: story.id,
-    storyTitle: story.title,
-    chapterId: chapter?.id || null,
-    chapterTitle: chapter?.title || null,
+    storyId: saved.storyId,
+    storyTitle: story?.title || saved.storyTitle || '',
+    chapterId: saved.chapterId || null,
+    chapterTitle: chapter?.title || saved.chapterTitle || '',
   }
 })
 </script>
@@ -223,6 +221,13 @@ const spot = computed(() => {
 
 /* С «Продолжить» кнопок сбоку три: последняя занимает ряд, а не висит одна. */
 .go + .side + .side + .side { grid-column: 1 / -1; }
+
+/* Вернувшемуся кнопок на одну больше. Третий ряд отнимал бы высоту у башни, и
+   она упиралась в подпись, поэтому на стоящем телефоне боковые идут в один. */
+@media (max-width: 699px) and (orientation: portrait) {
+  .dock.back { grid-template-columns: repeat(3, 1fr); }
+  .dock.back .side { grid-column: auto !important; padding: 4px; font-size: 15px !important; line-height: 1.15; }
+}
 
 @media (min-width: 700px) and (min-height: 521px) {
   .say h1 { font-size: 76px; }

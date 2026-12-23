@@ -118,7 +118,7 @@ import {
 } from './core/chain.js'
 import { levelHash, release, levelFrom, chapterFrom, releaseOfStory } from './core/releases.js'
 import { saveRun, formatTime, KIND } from './core/replays.js'
-import { remember } from './core/recent.js'
+import { forget, remember } from './core/recent.js'
 import { setProgress } from './core/library.js'
 import { loadLevel, loadStory } from './core/catalog.js'
 import { refresh, session } from './core/session.js'
@@ -327,7 +327,14 @@ async function resume(spot) {
     await loadStory(spot.storyId)
   } catch (e) {
     loadingStory.value = false
-    storyError.value = `Не удалось загрузить историю: ${e.message}`
+
+    // Гостю сервер отвечает «нет» и про живую историю, просто закрытую от него,
+    // поэтому закладку теряет только вошедший: ему «нет» говорят всерьёз.
+    if (e.status !== 404) storyError.value = `Не удалось загрузить историю: ${e.message}`
+    else if (session.status === 'signed-in') {
+      forget()
+      storyError.value = 'Эта история больше не доступна.'
+    } else storyError.value = 'Эта история откроется после входа.'
 
     return
   }
@@ -336,7 +343,8 @@ async function resume(spot) {
   storyId.value = spot.storyId
   releaseId.value = playableRelease(spot.storyId)
 
-  if (spot.chapterId) {
+  // В новом релизе той главы может уже не быть: тогда открывается сама история.
+  if (spot.chapterId && chapOf(spot.chapterId)) {
     chapterId.value = spot.chapterId
     at.value = 'map'
   } else {
@@ -371,7 +379,7 @@ async function openStory(id, speedrun = false) {
   // Закладка «продолжить» — про игру, а не про правку. Редактор, открывая
   // историю, помечал её как начатую, и в меню появлялось предложение
   // продолжить уровень, в который никто не играл.
-  if (mode.value === 'play') remember({ storyId: id, chapterId: null })
+  if (mode.value === 'play') remember({ storyId: id, storyTitle: getStory(id)?.title, chapterId: null })
   chain.value = null      // entering a story asks about the mode again
   srScope.value = null
   slot.value = null
@@ -550,7 +558,12 @@ function startChapterHere(speedrun) {
 
 function openChapter(id) {
   chapterId.value = id
-  if (mode.value === 'play') remember({ storyId: storyId.value, chapterId: id })
+  if (mode.value === 'play') {
+    remember({
+      storyId: storyId.value, storyTitle: getStory(storyId.value)?.title,
+      chapterId: id, chapterTitle: chapOf(id)?.title,
+    })
+  }
   // Inside a story attempt the chain carries on — it belongs to the whole
   // story. With no attempt running, the chapter asks about the mode itself and
   // starts one of its own.
