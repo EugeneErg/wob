@@ -58,7 +58,7 @@
     :key="levelId + ':' + attempt" :level="current"
     :speedrun="speedrun" :sr-scope="srScope" :chained="!!chain" :release-id="releaseId"
     :film="filmOf(levelId)"
-    @back="at = 'map'" @result="onSegment"
+    @back="at = 'map'" @result="onSegment" @finished="onFinished"
   />
 
   <RunsView
@@ -618,12 +618,19 @@ function editLevel(id) {
   at.value = 'level'
 }
 
+// The goal was met, in whatever mode. The server has to hear of every one of
+// these: finishing earns the right to rate a level, and it is how an author
+// opens a release to everyone else. It used to be told from onSegment, which
+// ordinary play never reaches — and which failed visits do.
+function onFinished(id) {
+  reportProgress(storyId.value, id, slot.value?.id)
+}
+
 // A visit to a level ended: push the segment into the chain and go back to the
 // map. A failed visit is a segment too — it took time.
 async function onSegment(snapshot) {
   const run = chain.value
   at.value = 'map'
-  reportProgress(storyId.value, levelId.value, slot.value?.id)
   // A single-level speedrun forms no chain: the level's recording IS the whole
   // attempt, and GameView saved it. The scope is cleared right here, or the
   // next level would inherit a choice that was not made for it.

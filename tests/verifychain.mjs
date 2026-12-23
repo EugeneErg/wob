@@ -15,7 +15,7 @@ import { PLAY } from '../src/core/run.js'
 import { EVENTS } from '../src/core/globals.js'
 import { ChainRun } from '../src/core/chain.js'
 import { KIND } from '../src/core/replays.js'
-import { submitRun, SCOPE, CATEGORY } from '../src/core/records.js'
+import { rankable, submitRun, SCOPE, CATEGORY } from '../src/core/records.js'
 import { level } from './level.mjs'
 import { check, equal } from './assert.mjs'
 
@@ -87,6 +87,18 @@ const byRef = { ...one, entities: [...one.entities, { id: 'r', asset: 'skin', da
 equal('ненайденный ассет — тоже', (await verify(claim({ level: byRef }))).undecided, true)
 const skin = { id: 'skin', entities: [{ id: 'a', type: 'label', data: { x: 10, y: 10, text: 'a' } }] }
 check('найденный разворачивается', (await verify(claim({ level: byRef, assets: [skin] }))).ok)
+
+console.log('\n=== откат ===')
+// Сыграть, вернуться и доиграть: пройдено честно, но не в один заход.
+const back = new Run(one, { mode: PLAY, seed: 7 })
+for (let i = 0; i < 90; i++) back.frame(1 / 60)
+back.rollback(40)
+for (let i = 0; i < 90; i++) back.frame(1 / 60)
+back.finish()
+check('прогон с откатом в таблицу не идёт', !rankable(back.snapshot()))
+check('сыгранный подряд идёт', rankable(snap))
+check('брошенный — нет', !rankable(quit(one)))
+check('в обычной игре без отката — тоже идёт', rankable({ ...snap, speedrun: false }))
 
 console.log('\n=== глава ===')
 // Имена точек выдаёт сервер, и на имена уровней они не похожи.

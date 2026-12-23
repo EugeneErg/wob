@@ -196,6 +196,7 @@
         <h2>{{ playLevel.name }}</h2>
         <p v-if="outdated" class="stale">{{ outdated }}</p>
         <p class="result">{{ clock }}<span v-if="best" class="best">best: {{ best }}</span></p>
+        <p v-if="rewound && releaseId" class="note">Rewound along the way, so this time stays off the leaderboard.</p>
         <div class="row">
           <button class="btn primary" @click="leave">To the map</button>
           <button class="btn" @click="restart">Again</button>
@@ -215,7 +216,7 @@
 <script setup>
 import { ref, shallowRef, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import RateLevel from '../components/RateLevel.vue'
-import { CATEGORY, SCOPE, submitRun } from '../core/records.js'
+import { CATEGORY, SCOPE, rankable, submitRun } from '../core/records.js'
 import { resolveLevel } from '../core/assets.js'
 import { playFilm } from '../core/film.js'
 import { session } from '../core/session.js'
@@ -247,7 +248,9 @@ const props = defineProps({
   // where the speedrun began — ends up in the debug dump
   srScope: { type: String, default: null },
 })
-const emit = defineEmits(['back', 'result', 'ended'])
+// finished: the goal was met. result: a visit inside a chain ended, one way or
+// the other.
+const emit = defineEmits(['back', 'result', 'ended', 'finished'])
 
 const canvas = ref(null)
 const collected = ref(0)
@@ -292,6 +295,9 @@ watch(() => props.level?.id, async (id) => {
 }, { immediate: true })
 const best = ref(null)
 const saved = ref(false)
+// The attempt was rewound along the way, so it does not go on the board. Said on
+// the card: a time that silently never appears looks like a lost one.
+const rewound = ref(false)
 
 // A replay runs on the version it was recorded against, not the current one.
 // The level is not stored in the recording — there is a reference to the
@@ -439,6 +445,7 @@ async function finishNow() {
   // achievements do not count: what is open is exactly what this attempt has
   // opened, or a chapter could be started from the middle on an old save.
   if (!props.speedrun) markDone(props.level.id)
+  emit('finished', props.level.id)
 
   // Отличие сверх прохождения. Считать нечего: снимок попытки уже несёт и
   // тики, и ходы, а собранное — это цель. Здесь только сравнение с порогом.
@@ -457,6 +464,7 @@ async function store() {
   const snap = canvas.value?.snapshot()
   if (!snap) return
   saved.value = true
+  rewound.value = snap.finished && snap.clean === false
   // A link in a chain hands its visit upwards and stops there: the segment goes
   // into the chapter attempt and no separate level recording is made — one
   // playthrough would otherwise produce two recordings of the same thing.
@@ -474,6 +482,8 @@ async function store() {
 /**
  * Offer the run to the leaderboard.
  *
+ * Only runs played in one go: see rankable().
+ *
  * Only finished runs of a published version, and only from someone signed in —
  * an abandoned attempt is worth keeping locally to study, but it is not a time,
  * and a draft has no frozen version for a time to mean anything against.
@@ -487,7 +497,7 @@ async function store() {
  * in that moment.
  */
 async function publishRun(snap) {
-  if (!snap.finished || !props.releaseId || session.status !== 'signed-in') return
+  if (!rankable(snap) || !props.releaseId || session.status !== 'signed-in') return
 
   try {
     await submitRun(props.releaseId, {
@@ -728,6 +738,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onHidden)
 .rewind { display: flex; align-items: center; gap: 8px; justify-content: center; margin-bottom: 14px; }
 .hint-rw { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
 .note { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin: 14px 0 0; }
+.result + .note { margin: 0 0 16px; }
 .pop-enter-active { transition: all 0.35s cubic-bezier(0.2, 1.3, 0.4, 1); }
 .pop-enter-from { opacity: 0; transform: translateY(20px) scale(0.96); }
 </style>
