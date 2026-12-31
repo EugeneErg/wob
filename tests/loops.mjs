@@ -21,7 +21,7 @@ globalThis.localStorage = {
 }
 
 const { createServer } = await import('vite')
-const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' })
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } })
 const lib = await server.ssrLoadModule('/src/core/library.js')
 
 // Две главы, потому что связь свободно уходит на соседнюю карту: кольцо

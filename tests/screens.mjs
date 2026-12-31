@@ -32,6 +32,9 @@ const server = await createServer({
   server: { middlewareMode: true },
   appType: 'custom',
   logLevel: 'error',
+  // Браузера здесь нет, и собирать зависимости для него незачем: закрытый
+  // раньше срока сервер бросал эту сборку на полпути и сыпал ошибками.
+  optimizeDeps: { noDiscovery: true },
 })
 
 // Vue берём напрямую, а не через Vite: сам Vite грузит его как CommonJS и
