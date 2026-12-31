@@ -51,11 +51,19 @@ export function open(id) {
   return g
 }
 
+const all = (g, spots) => spots.map(([x, y]) => g.put(x, y))
+
 export const solve = {
-  'dr-sprout': (g) => [[845, 690], [770, 640], [845, 590]].map(([x, y]) => g.put(x, y)),
-  'dr-gully': (g) => [[555, 505], [655, 510], [700, 590], [750, 505], [800, 590], [850, 505], [950, 495], [1000, 450]].map(([x, y]) => g.put(x, y)),
-  'dr-fluff': (g) => Array.from({ length: 7 }, (_, i) => { const r = g.find('r3').rt.p; return g.put(r.x + (i % 2 ? 60 : -60), r.y - 50, 'f') }),
-  'dr-slide': (g) => { g.stroke({ x: 960, y: 762 }, { x: 520, y: 762 }, 2); return [[1105, 690], [1030, 640], [1105, 585]].map(([x, y]) => g.put(x, y)) },
+  'dr-sprout': (g) => all(g, [[800, 690], [890, 690], [845, 620], [795, 550], [895, 550], [845, 490]]),
+  'dr-fluff': (g) => Array.from({ length: 7 }, (_, i) => { const r = g.find('r3').rt.p; return g.put(r.x + (i % 2 ? 40 : -40), r.y - 60, 'f') }),
+  'dr-gully': (g) => all(g, [[555, 505], [655, 510], [700, 590], [750, 505], [800, 590], [850, 505]]),
+  'dr-slide': (g) => {
+    for (const y of [640, 682, 720, 756]) g.stroke({ x: 905, y }, { x: 607, y }, 1.2)
+    g.wait(2)
+    for (const [a, b] of [[1010, 880], [620, 490]]) g.stroke({ x: a, y: 756 }, { x: b, y: 756 }, 1)
+    return all(g, [[1155, 690], [1090, 640], [1155, 585], [1170, 520]])
+  },
+  'dr-mill': (g) => all(g, [[490, 470], [585, 500], [630, 570], [680, 500], [730, 570], [775, 500], [825, 480], [925, 470], [1000, 470]]),
   'dr-water': (g) => [390, 350, 310].map((y) => g.stroke({ x: 600, y }, { x: 440, y }, 0.6)),
 }
 
