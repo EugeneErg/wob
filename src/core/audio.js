@@ -34,8 +34,9 @@ const browserAudio = (src, loop) => {
 }
 
 export class Audible {
-  constructor(make = browserAudio) {
+  constructor(make = browserAudio, loudness = () => 1) {
     this.make = make
+    this.loudness = loudness   // общая громкость: её крутят, пока звучит
     this.live = new Map()      // id -> { handle, want, now, gone }
     this.muted = false
   }
@@ -61,7 +62,7 @@ export class Audible {
       // Нарастание мгновенное, угасание плавное: звук, который должен звучать,
       // обязан звучать сразу, а снятый — не щёлкнуть.
       it.now = target > it.now ? target : Math.max(target, it.now - step)
-      it.handle.setVolume(it.now)
+      it.handle.setVolume(it.now * this.loudness())
       if (it.gone && it.now <= 0) {
         it.handle.stop()
         this.live.delete(id)

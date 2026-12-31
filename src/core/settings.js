@@ -16,6 +16,8 @@ export const FPS_OPTIONS = [30, 60, 90, 120, 144, 240, 0]   // 0 — без пр
 const DEFAULTS = {
   fpsCap: 0,
   showFps: true,
+  volume: 1,          // общая громкость, 0…1
+  language: 'auto',   // 'auto' — как на устройстве, иначе 'ru' или 'en'
 }
 
 let cache = null
@@ -33,4 +35,4 @@ export function setSetting(key, value) {
   return s
 }
 
-export const fpsLabel = (n) => (n ? `${n}` : 'unlimited')
+export const fpsLabel = (n, none = 'unlimited') => (n ? `${n}` : none)

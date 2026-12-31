@@ -132,3 +132,16 @@ const silent = def.shapes({ ...S, src: '' }, null, null)
 check('звук помечен на холсте', marked.length >= 2)
 check('а пустой перечёркнут', silent.length > marked.length)
 equal('и метку можно убрать', def.shapes({ ...S, src: 'm.ogg', show: false }, null, null).length, 0)
+
+// --- 8. общая громкость -------------------------------------------------------------
+console.log('\n=== общая громкость ===')
+{
+  let level = 0.5
+  const heard = []
+  const player = new Audible(() => ({ setVolume: (v) => heard.push(v), stop() {} }), () => level)
+  player.apply([{ id: 'a', src: 'a.ogg', volume: 0.8 }])
+  equal('умножается на громкость самого звука', heard.at(-1), 0.4)
+  level = 0
+  player.apply([{ id: 'a', src: 'a.ogg', volume: 0.8 }])
+  equal('и меняется на ходу', heard.at(-1), 0)
+}

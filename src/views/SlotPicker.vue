@@ -1,26 +1,25 @@
 <template>
   <div class="screen">
     <header class="head">
-      <button class="btn ghost" @click="$emit('back')">← Stories</button>
+      <button class="btn ghost" @click="$emit('back')">← {{ t.common.stories }}</button>
       <h2>{{ storyTitle }}</h2>
     </header>
 
-    <p v-if="loading" class="state">Loading your runs…</p>
+    <p v-if="loading" class="state">{{ t.slots.loading }}</p>
     <p v-else-if="failed" class="state err">{{ failed }}</p>
 
     <template v-else>
       <p class="state">
-        A run of its own each time. Finishing a level in one leaves the others
-        exactly where you left them.
+        {{ t.slots.about }}
       </p>
 
       <ul class="slots">
         <li v-for="slot in slots" :key="slot.id" class="slot">
           <button class="body" @click="$emit('play', slot)">
-            <span class="num">Slot {{ slot.number }}</span>
-            <span class="label">{{ slot.label || 'Unnamed run' }}</span>
+            <span class="num">{{ t.slots.slot(slot.number) }}</span>
+            <span class="label">{{ slot.label || t.slots.unnamed }}</span>
             <span class="meta">
-              {{ slot.completed.length }} {{ slot.completed.length === 1 ? 'level' : 'levels' }} finished
+              {{ t.slots.finished(slot.completed.length) }}
               <template v-if="slot.lastPlayedAt"> · {{ when(slot.lastPlayedAt) }}</template>
             </span>
           </button>
@@ -30,16 +29,16 @@
             переход возможен: предлагать то, чего нельзя, хуже, чем молчать.
           -->
           <p v-if="offers[slot.id]?.available" class="offer">
-            {{ offers[slot.id].reason }}
+            {{ t.slots.newer }}
             <button class="link go" :disabled="moving === slot.id" @click="upgrade(slot)">
-              {{ moving === slot.id ? 'Переносим…' : `Перейти на версию ${offers[slot.id].version}` }}
+              {{ moving === slot.id ? t.slots.moving : t.slots.move(offers[slot.id].version) }}
             </button>
           </p>
 
           <div class="acts">
-            <button class="link" @click="rename(slot)">Rename</button>
-            <button class="link" @click="erase(slot)">Start over</button>
-            <button class="link danger" @click="remove(slot)">Delete</button>
+            <button class="link" @click="rename(slot)">{{ t.slots.rename }}</button>
+            <button class="link" @click="erase(slot)">{{ t.slots.over }}</button>
+            <button class="link danger" @click="remove(slot)">{{ t.common.delete }}</button>
           </div>
         </li>
 
@@ -49,8 +48,8 @@
         -->
         <li v-for="n in free" :key="`free-${n}`" class="slot empty">
           <button class="body" :disabled="busy" @click="begin">
-            <span class="num">Slot {{ n }}</span>
-            <span class="label">Start a new run</span>
+            <span class="num">{{ t.slots.slot(n) }}</span>
+            <span class="label">{{ t.slots.fresh }}</span>
           </button>
         </li>
       </ul>
@@ -59,6 +58,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { computed, onMounted, ref } from 'vue'
 import {
   deleteSlot, eraseSlot, renameSlot, slotsFor, startSlot, takeUpgrade, upgradeOffer,
@@ -115,7 +115,7 @@ const loading = ref(true)
 const busy = ref(false)
 const failed = ref(null)
 
-const storyTitle = computed(() => getStory(props.storyId)?.title || 'Story')
+const storyTitle = computed(() => getStory(props.storyId)?.title || t.common.story)
 
 // Which numbers are still free. Derived rather than stored: the server decides
 // what a slot may be numbered, and a second copy of that rule here would be one
@@ -136,7 +136,7 @@ async function load() {
     max.value = data.max
     askOffers()
   } catch (e) {
-    failed.value = `Could not load your runs: ${e.message}`
+    failed.value = t.slots.failed(e.message)
   } finally {
     loading.value = false
   }
@@ -158,7 +158,7 @@ async function begin() {
 }
 
 async function rename(slot) {
-  const label = prompt('Name this run', slot.label || '')
+  const label = prompt(t.slots.ask, slot.label || '')
 
   if (label === null) return
 
@@ -167,20 +167,20 @@ async function rename(slot) {
 }
 
 async function erase(slot) {
-  if (!confirm(`Start slot ${slot.number} over? Everything finished in it is cleared.`)) return
+  if (!confirm(t.slots.sureOver(slot.number))) return
 
   await eraseSlot(slot.id)
   await load()
 }
 
 async function remove(slot) {
-  if (!confirm(`Delete slot ${slot.number}?`)) return
+  if (!confirm(t.slots.sureDelete(slot.number))) return
 
   await deleteSlot(slot.id)
   await load()
 }
 
-const when = (iso) => new Date(iso).toLocaleDateString()
+const when = (iso) => new Date(iso).toLocaleDateString(t.locale)
 </script>
 
 <style scoped>

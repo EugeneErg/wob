@@ -1,7 +1,7 @@
 <template>
   <div class="game">
     <p v-if="lost" class="stale-bar">
-      The version this run was recorded on is unavailable — there is nothing to replay it against
+      {{ t.game.lost }}
     </p>
 
     <WorldCanvas
@@ -22,18 +22,18 @@
     />
 
     <div class="hud">
-      <button class="btn ghost small" @click="leave">← {{ link ? 'Menu' : 'Levels' }}</button>
+      <button class="btn ghost small" @click="leave">← {{ link ? t.common.menu : t.game.levels }}</button>
 
       <!-- The goal is met, but the player decides: until this is pressed you can
            carry on and send more balls than required. -->
       <button v-if="reached && !won && mode === 'play'" class="btn small primary end" @click="finishNow">
-        Finish<i>{{ clock }}</i>
+        {{ t.game.finish }}<i>{{ clock }}</i>
       </button>
 
       <div class="counter" :class="{ done: collected >= playLevel.goal }">
         <span class="num">{{ collected }}</span>
         <span class="of">/ {{ playLevel.goal }}</span>
-        <span class="cap">in the pipe</span>
+        <span class="cap">{{ t.game.inPipe }}</span>
       </div>
 
       <!-- The attempt is timed in ticks rather than by a stopwatch: the same
@@ -45,19 +45,19 @@
            when the two players are in different parts of the level. -->
       <div v-if="gap !== null" class="gap" :class="{ ahead: gap < 0 }">
         {{ gap < 0 ? '−' : '+' }}{{ fmt(Math.abs(gap)) }}
-        <i>{{ gap < 0 ? 'ahead' : 'behind' }}</i>
+        <i>{{ gap < 0 ? t.game.ahead : t.game.behind }}</i>
       </div>
 
       <!-- Pause on a phone: there is no Esc there, and a thumb has to reach it -->
-      <button class="btn small icon" :aria-label="paused ? 'Resume' : 'Pause'" @click="togglePause">
+      <button class="btn small icon" :aria-label="paused ? t.game.resume : t.game.pause" @click="togglePause">
         {{ paused ? '▶' : '❚❚' }}
       </button>
-      <button v-if="mode === 'play'" class="btn small roomy" @click="restart">Restart</button>
+      <button v-if="mode === 'play'" class="btn small roomy" @click="restart">{{ t.game.restart }}</button>
       <!-- Debugging: a screenshot and a state dump. They exist so a bug can be
            discussed in facts — what was on screen, at which tick, with which
            seed — rather than in retellings. -->
-      <button class="btn small icon roomy" title="Screenshot (F9)" @click="shot">◉</button>
-      <button class="btn small icon roomy" title="Dump state (F10)" @click="dump">⤓</button>
+      <button class="btn small icon roomy" :title="t.game.shot" :aria-label="t.game.shot" @click="shot">◉</button>
+      <button class="btn small icon roomy" :title="t.game.dump" :aria-label="t.game.dump" @click="dump">⤓</button>
     </div>
 
     <!-- Playback controls. Seeking forward is free — it is just the run
@@ -79,10 +79,10 @@
       </div>
 
       <div class="line">
-        <button class="btn small" @click="jump(-5)">◀◀ 5s</button>
-        <button class="btn small" :disabled="!paused" @click="frameStep(-1)">◀ frame</button>
-        <button class="btn small" :disabled="!paused" @click="frameStep(1)">frame ▶</button>
-        <button class="btn small" @click="jump(5)">5s ▶▶</button>
+        <button class="btn small" @click="jump(-5)">◀◀ {{ t.game.seconds(5) }}</button>
+        <button class="btn small" :disabled="!paused" @click="frameStep(-1)">◀ {{ t.game.frame }}</button>
+        <button class="btn small" :disabled="!paused" @click="frameStep(1)">{{ t.game.frame }} ▶</button>
+        <button class="btn small" @click="jump(5)">{{ t.game.seconds(5) }} ▶▶</button>
         <span class="speeds">
           <button
             v-for="s in [0.25, 0.5, 1, 2, 4]" :key="s"
@@ -92,28 +92,27 @@
       </div>
 
       <p v-if="unpacked !== null && unpacked < 1" class="unpack">
-        unrolling the recording: {{ Math.round(unpacked * 100) }}% — you can watch already,
-        and seek within the part that is done
+        {{ t.game.unrolling(Math.round(unpacked * 100)) }}
       </p>
 
       <div v-if="seeking" class="seek">
         <div class="fill" :style="{ width: Math.round(progress * 100) + '%' }" />
-        <span>recomputing: {{ Math.round(progress * 100) }}%</span>
+        <span>{{ t.game.recomputing(Math.round(progress * 100)) }}</span>
       </div>
     </div>
 
     <!-- Said by the picture's own shape: only where the level is a thin strip
          across a tall touch screen. Gone once the game is under way. -->
-    <p v-if="mode === 'play' && !won && !zoomed && tick < 480" class="turn">Pinch to zoom in — or turn the phone on its side</p>
+    <p v-if="mode === 'play' && !won && !zoomed && tick < 480" class="turn">{{ t.game.turn }}</p>
 
     <div class="fps" :class="{ low: fps > 0 && fps < 50 }">
-      {{ fps }} FPS<span class="sub">· tick {{ tick }}</span>
+      {{ fps }} FPS<span class="sub">· {{ t.game.tick }} {{ tick }}</span>
     </div>
 
     <p v-if="outdated" class="stale-bar">{{ outdated }}</p>
 
     <p v-if="missing.length" class="warn">
-      This level uses entities that are not in this build: {{ missing.join(', ') }}
+      {{ t.game.missing(missing.join(', ')) }}
     </p>
 
     <!-- Pause. In a speedrun it stops the clock too: time is counted in ticks
@@ -121,15 +120,15 @@
          the recording simply does not grow and resumes from the same place. -->
     <transition name="pop">
       <div v-if="paused" class="panel">
-        <p class="eyebrow">Paused</p>
+        <p class="eyebrow">{{ t.game.paused }}</p>
         <h2>{{ level.name }}</h2>
         <!-- Rewinding exists only in ordinary play. A speedrun has none:
              rolling back and replaying a bad stretch is not the same contest as
              going through in one attempt, and one table cannot measure both. -->
         <div v-if="canRewind" class="rewind">
-          <button class="btn small" @click="rewind(1)">◀ 1s</button>
-          <button class="btn small" @click="rewind(5)">◀ 5s</button>
-          <span class="hint-rw">replay from here</span>
+          <button class="btn small" @click="rewind(1)">◀ {{ t.game.seconds(1) }}</button>
+          <button class="btn small" @click="rewind(5)">◀ {{ t.game.seconds(5) }}</button>
+          <span class="hint-rw">{{ t.game.fromHere }}</span>
         </div>
 
         <!-- The same while paused in game: you can wind back and look at what
@@ -146,32 +145,36 @@
             @seek="onPreview" @commit="onPreviewEnd"
           />
           <p v-if="speedrun" class="rew-note">
-            No rewinding in a speedrun — the attempt runs straight through.
+            {{ t.game.noRewind }}
           </p>
           <p v-else-if="previewTick !== null" class="rew-note">
-            Looking at {{ fmt(previewTick) }} of {{ clock }}.
-            <button class="link" @click="resumeHere">Resume from here</button>
-            <button class="link" @click="backToNow">Go back</button>
+            {{ t.game.looking(fmt(previewTick), clock) }}
+            <button class="link" @click="resumeHere">{{ t.game.playHere }}</button>
+            <button class="link" @click="backToNow">{{ t.game.goBack }}</button>
           </p>
-          <p v-else class="rew-note">Drag the bar to look at what happened</p>
+          <p v-else class="rew-note">{{ t.game.drag }}</p>
         </div>
 
         <div class="row">
-          <button class="btn primary" @click="togglePause">Resume</button>
-          <button v-if="mode === 'play'" class="btn" @click="restart">Restart</button>
-          <button class="btn" @click="leave">Leave</button>
+          <button class="btn primary" @click="togglePause">{{ t.game.resume }}</button>
+          <button v-if="mode === 'play'" class="btn" @click="restart">{{ t.game.restart }}</button>
+          <button class="btn" @click="leave">{{ t.game.leave }}</button>
         </div>
         <!-- Frame rate: speedrunners usually want to set it explicitly rather
              than leave it to the browser. It does not affect the result — the
              tick is always the same — but it does affect smoothness. -->
         <label class="fps-pick">
-          <span>Frames per second</span>
+          <span>{{ t.prefs.volume }}</span>
+          <input type="range" min="0" max="1" step="0.05" :value="volume" @input="setVolume(+$event.target.value)" />
+        </label>
+        <label class="fps-pick">
+          <span>{{ t.prefs.fps }}</span>
           <select :value="fpsCap" @change="setFps(+$event.target.value)">
-            <option v-for="f in FPS_OPTIONS" :key="f" :value="f">{{ fpsLabel(f) }}</option>
+            <option v-for="f in FPS_OPTIONS" :key="f" :value="f">{{ fpsLabel(f, t.prefs.unlimited) }}</option>
           </select>
         </label>
 
-        <p class="note">Esc pauses and resumes · the simulation is always 60 ticks per second</p>
+        <p class="note">{{ t.game.keys }}</p>
       </div>
     </transition>
 
@@ -190,24 +193,24 @@
     <transition name="pop">
       <div v-if="showingFilm" class="film" @click="endFilm">
         <div ref="filmBox" class="film-box"></div>
-        <button class="btn small skip" @click.stop="endFilm">Skip</button>
+        <button class="btn small skip" @click.stop="endFilm">{{ t.game.skip }}</button>
       </div>
     </transition>
 
     <transition name="pop">
       <div v-if="won && !paused && !showingFilm" class="panel">
-        <p class="eyebrow">{{ mode === 'replay' ? 'Replay finished' : 'Level complete' }}</p>
+        <p class="eyebrow">{{ mode === 'replay' ? t.game.replayDone : t.game.won }}</p>
         <h2>{{ playLevel.name }}</h2>
         <p v-if="outdated" class="stale">{{ outdated }}</p>
-        <p class="result">{{ clock }}<span v-if="best" class="best">best: {{ best }}</span></p>
-        <p v-if="rewound && releaseId" class="note">Rewound along the way, so this time stays off the leaderboard.</p>
+        <p class="result">{{ clock }}<span v-if="best" class="best">{{ t.game.best }} {{ best }}</span></p>
+        <p v-if="rewound && releaseId" class="note">{{ t.game.rewound }}</p>
         <div class="row">
-          <button class="btn primary" @click="leave">{{ link ? 'To the menu' : 'To the map' }}</button>
-          <button class="btn" @click="restart">Again</button>
+          <button class="btn primary" @click="leave">{{ link ? t.game.toMenu : t.game.toMap }}</button>
+          <button class="btn" @click="restart">{{ t.game.again }}</button>
         </div>
 
-        <SignInPrompt v-if="unsent">Sign in to put this time on the leaderboard.</SignInPrompt>
-        <p v-else-if="sent" class="note">Sent. It appears on the leaderboard once the server has replayed it.</p>
+        <SignInPrompt v-if="unsent">{{ t.game.signIn }}</SignInPrompt>
+        <p v-else-if="sent" class="note">{{ t.game.sent }}</p>
 
         <p v-if="mode === 'play' && releaseId && (link || session.status === 'signed-in')" class="share">
           <ShareLink :release-id="releaseId" :level-id="playLevel.id" :known="link" />
@@ -225,6 +228,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { ref, shallowRef, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import ShareLink from '../components/ShareLink.vue'
 import SignInPrompt from '../components/SignInPrompt.vue'
@@ -295,6 +299,16 @@ const rate = ref(props.speed)
 
 const fpsCap = ref(settings().fpsCap)
 const setFps = (v) => { fpsCap.value = v; setSetting('fpsCap', v) }
+
+const volume = ref(settings().volume)
+const setVolume = (v) => { volume.value = v; setSetting('volume', v) }
+
+// M silences the game and brings back the loudness it had. Turned down to
+// nothing by the slider, there is no earlier loudness to bring back.
+let loud = volume.value || 1
+function toggleSound() {
+  if (volume.value > 0) { loud = volume.value; setVolume(0) } else setVolume(loud)
+}
 
 // The ghost: the best attempt on this level, running alongside. Only fetched
 // for a live game — in a replay there is nobody to race.
@@ -451,7 +465,7 @@ async function startFilm() {
 
   showingFilm.value = true
   await nextTick()
-  if (filmBox.value) stopFilm = playFilm(filmBox.value, text)
+  if (filmBox.value) stopFilm = playFilm(filmBox.value, text, settings().volume)
 }
 
 function endFilm() {
@@ -625,6 +639,7 @@ function onKey(e) {
   // ставить уже нечего, уровень пройден.
   if (e.key === 'Escape' && showingFilm.value) { e.preventDefault(); endFilm(); return }
   if (e.key === 'Escape') { e.preventDefault(); togglePause(); return }
+  if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleSound(); return }
   if (e.key === 'F9') { e.preventDefault(); shot(); return }
   if (e.key === 'F10') { e.preventDefault(); dump(); return }
   if (props.mode !== 'replay') return

@@ -1,8 +1,8 @@
 <template>
   <div class="screen">
     <header class="bar">
-      <button class="btn small" @click="$emit('back')">← Stories</button>
-      <h1>{{ story?.title || 'Story' }}</h1>
+      <button class="btn small" @click="$emit('back')">← {{ t.common.stories }}</button>
+      <h1>{{ story?.title || t.common.story }}</h1>
       <span class="spacer" />
       <span class="counter">{{ open.size }} / {{ chapters.length }}</span>
     </header>
@@ -77,7 +77,7 @@
 
       <p v-if="named" class="name">{{ named }}</p>
       <p v-if="!spots.length" class="empty">
-        В этой истории ещё нет ни одной главы.
+        {{ t.storyMap.empty }}
       </p>
     </div>
   </div>
@@ -105,6 +105,7 @@
   картинка и место. Точки живут внутри главы и сюда не заглядывают.
 */
 
+import { words as t } from '../core/words.js'
 import { computed, ref, watch } from 'vue'
 import { story as getStory, chaptersOf, isDone } from '../core/library.js'
 import { openChapters, doneByChapter } from '../core/chain.js'

@@ -1,9 +1,9 @@
 <template>
   <div v-if="visible" class="rate">
-    <p v-if="done" class="thanks">Thanks — rated {{ chosen }}/10.</p>
+    <p v-if="done" class="thanks">{{ t.rate.thanks(chosen) }}</p>
 
     <template v-else>
-      <p class="ask">How was this level?</p>
+      <p class="ask">{{ t.rate.ask }}</p>
       <div class="scale">
         <button
           v-for="n in 10" :key="n" class="pip" :class="{ hot: n <= hover }"
@@ -17,6 +17,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { computed, ref } from 'vue'
 import { rateLevel } from '../core/records.js'
 import { session } from '../core/session.js'
@@ -51,7 +52,7 @@ async function send(rating) {
     // which happens when the finish has not reached the server yet. Saying so
     // beats a silent no-op.
     error.value = e.status === 403
-      ? 'Finish the level first — your run has not reached the server yet.'
+      ? t.rate.early
       : e.message
   } finally {
     busy.value = false

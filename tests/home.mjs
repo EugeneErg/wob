@@ -44,4 +44,11 @@ console.log('\n=== язык ===')
 equal('русский телефон', pickLanguage('ru-RU'), 'ru')
 equal('немецкий — по-английски', pickLanguage('de-DE'), 'en')
 equal('язык неизвестен', pickLanguage(undefined), 'en')
-equal('слова есть на обоих', Object.keys(wordsFor('ru')).join(), Object.keys(wordsFor('en')).join())
+// До последнего слова: забытый перевод на экране — это «undefined» или падение.
+// Достижения не в счёт: по-английски их называет сервер.
+const paths = (o, at = '') => Object.entries(o).filter(([k]) => k !== 'names').flatMap(([k, v]) =>
+  (v && typeof v === 'object' ? paths(v, `${at}${k}.`) : [`${at}${k}:${typeof v}`]))
+equal('слова есть на обоих', paths(wordsFor('ru')).join('\n') === paths(wordsFor('en')).join('\n'), true)
+const { finished } = wordsFor('ru').slots
+equal('счёт по-русски', [1, 2, 5, 11, 21, 112].map(finished).join(', '),
+  '1 уровень пройден, 2 уровня пройдено, 5 уровней пройдено, 11 уровней пройдено, 21 уровень пройден, 112 уровней пройдено')

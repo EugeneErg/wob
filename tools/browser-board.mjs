@@ -210,7 +210,7 @@ await enter(process.env.WOB_EMAIL || 'author@wob.local')
 await page.goto(APP, { waitUntil: 'networkidle0' })
 await wait(1200)
 
-if (!await press('Create')) console.log('ВНИМАНИЕ: кнопки Create в меню нет')
+if (!await press('Build')) console.log('ВНИМАНИЕ: кнопки Build в меню нет')
 
 await wait(1200)
 

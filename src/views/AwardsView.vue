@@ -1,18 +1,18 @@
 <template>
   <div class="screen">
     <header class="head">
-      <button class="btn ghost" @click="$emit('back')">← Menu</button>
-      <h2>Achievements</h2>
-      <span v-if="!loading" class="score">{{ points }} points</span>
+      <button class="btn ghost" @click="$emit('back')">← {{ t.common.menu }}</button>
+      <h2>{{ t.awards }}</h2>
+      <span v-if="!loading" class="score">{{ t.trophies.points(points) }}</span>
     </header>
 
-    <p v-if="loading" class="state">Loading…</p>
+    <p v-if="loading" class="state">{{ t.common.loading }}</p>
     <p v-else-if="failed" class="state err">{{ failed }}</p>
 
     <template v-else>
       <nav class="tabs">
-        <button class="tab" :class="{ on: tab === 'mine' }" @click="tab = 'mine'">Mine</button>
-        <button class="tab" :class="{ on: tab === 'all' }" @click="openRanking">Everyone</button>
+        <button class="tab" :class="{ on: tab === 'mine' }" @click="tab = 'mine'">{{ t.trophies.mine }}</button>
+        <button class="tab" :class="{ on: tab === 'all' }" @click="openRanking">{{ t.trophies.all }}</button>
       </nav>
 
       <ul v-if="tab === 'mine'" class="list">
@@ -26,14 +26,14 @@
           нет, а сверху — сколько из скольких.
         -->
         <li v-if="achievements.length" class="tally">
-          {{ earnedCount }} of {{ achievements.length }} earned
+          {{ t.trophies.earned(earnedCount, achievements.length) }}
         </li>
 
         <li v-for="a in achievements" :key="a.code" class="award" :class="{ got: a.earned }">
           <span class="mark">{{ a.earned ? '★' : '☆' }}</span>
           <div class="what">
-            <span class="title">{{ a.title }}</span>
-            <span class="desc">{{ a.description }}</span>
+            <span class="title">{{ t.trophies.names[a.code]?.[0] || a.title }}</span>
+            <span class="desc">{{ t.trophies.names[a.code]?.[1] || a.description }}</span>
           </div>
           <span v-if="a.times > 1" class="times">×{{ a.times }}</span>
           <span class="pts">{{ a.earned ? a.points : '—' }}</span>
@@ -53,6 +53,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { computed, onMounted, ref } from 'vue'
 import { myAwards, ranking } from '../core/awards.js'
 
@@ -75,7 +76,7 @@ onMounted(async () => {
     points.value = data.points
     achievements.value = data.achievements
   } catch (e) {
-    failed.value = `Could not load your achievements: ${e.message}`
+    failed.value = t.trophies.failed(e.message)
   } finally {
     loading.value = false
   }
@@ -91,7 +92,7 @@ async function openRanking() {
   try {
     board.value = (await ranking()).ranking
   } catch (e) {
-    failed.value = `Could not load the ranking: ${e.message}`
+    failed.value = t.trophies.rankingFailed(e.message)
   }
 }
 </script>

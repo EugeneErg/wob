@@ -16,6 +16,7 @@ globalThis.window = { addEventListener() {} }
 const sent = []
 let failNext = 0
 let conflictNext = 0
+let refuseNext = []   // коды отказов на ближайшие запросы
 
 globalThis.fetch = async (path, init = {}) => {
   if (path === '/sanctum/csrf-cookie') return { ok: true, status: 204, text: async () => '' }
@@ -27,6 +28,17 @@ globalThis.fetch = async (path, init = {}) => {
       ok: false,
       status: 409,
       text: async () => JSON.stringify({ error: { code: 'conflict', message: 'changed elsewhere' } }),
+    }
+  }
+
+  if (refuseNext.length > 0) {
+    const status = refuseNext.shift()
+
+    return {
+      ok: false,
+      status,
+      headers: { get: (name) => (name === 'Retry-After' && status === 429 ? '1' : null) },
+      text: async () => JSON.stringify({ error: { code: 'no', message: `отказ ${status}` } }),
     }
   }
 
@@ -93,6 +105,51 @@ check('и статус вернулся к норме', q.queueState.status === 
 // собой то, что автор уже сделал.
 const raw = store.get('goo.queue.v1')
 check('очередь лежит в хранилище', typeof raw === 'string')
+
+// --- истёкший вход не стирает работу ---
+//
+// 401 считался отказом правке наравне с 404, и очередь выбрасывала их по одной:
+// человек возвращался к вкладке на следующий день и терял всё несохранённое.
+const put = (id) => q.enqueue({ method: 'put', path: `/api/stories/story-1/levels/${id}`, body: { name: id } })
+sent.length = 0
+refuseNext = [401]
+put('lvl-a')
+put('lvl-b')
+await settle()
+check('вход истёк — обе правки целы', q.queueState.pending === 2, `${q.queueState.pending}`)
+check('и сказано, что дело во входе', q.queueState.status === 'signed-out')
+q.retry()
+await settle()
+check('после нового входа обе доехали', sent.length === 2 && q.queueState.pending === 0, `${sent.length}`)
+
+// Токен старше сессии: берётся свежий, и та же правка уходит сама.
+sent.length = 0
+refuseNext = [419]
+put('lvl-c')
+await settle()
+check('протухший токен обновился сам', sent.length === 1 && q.queueState.status === 'ok')
+
+// --- «слишком часто» — это «позже», а не «нет» ---
+sent.length = 0
+refuseNext = [429]
+put('lvl-d')
+await settle()
+check('ждём, сколько просят, правка на месте', q.queueState.pending === 1 && sent.length === 0)
+await new Promise((r) => setTimeout(r, 900))
+check('и отправляем её же', sent.length === 1 && q.queueState.pending === 0)
+
+// --- непринятая правка не держит остальных, но и не пропадает молча ---
+//
+// Раньше об отказе говорилось до следующей удачной записи, то есть долю секунды.
+sent.length = 0
+refuseNext = [422]
+put('lvl-e')
+put('lvl-f')
+await settle()
+check('следующая доехала', sent.length === 1 && sent[0].path.endsWith('/lvl-f'))
+check('об отказе всё ещё сказано', q.queueState.refused === 'отказ 422')
+q.acknowledge()
+check('пока автор не прочтёт', q.queueState.refused === null)
 
 // --- конфликт останавливает очередь, а не продолжает вслепую ---
 //

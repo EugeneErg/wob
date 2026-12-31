@@ -1,8 +1,8 @@
 <template>
   <div class="screen">
     <header class="bar">
-      <button class="btn ghost small" @click="$emit('back')">← Menu</button>
-      <h2>{{ mode === 'play' ? (intent === 'speedrun' ? 'Speedrun' : 'Stories') : 'Story editor' }}</h2>
+      <button class="btn ghost small" @click="$emit('back')">← {{ t.common.menu }}</button>
+      <h2>{{ mode === 'play' ? (intent === 'speedrun' ? t.speedrun : t.common.stories) : 'Story editor' }}</h2>
       <template v-if="mode === 'edit'">
         <button class="btn small primary" @click="opening = true">New story</button>
       </template>
@@ -17,7 +17,7 @@
       Раньше всё лежало одной кучей: собственный черновик стоял рядом с каноном
       и выглядел его частью.
     -->
-    <p v-if="loading" class="state">Loading…</p>
+    <p v-if="loading" class="state">{{ t.common.loading }}</p>
     <p v-else-if="failed" class="state err">{{ failed }}</p>
     <p v-else-if="mode === 'edit' && session.status !== 'signed-in'" class="state">
       Sign in to make stories — they are kept in your account.
@@ -28,10 +28,10 @@
     <!-- Гостю каталог показывает только канон, а его может ещё не быть. Пустой
          экран читался бы как поломка. -->
     <div v-else-if="mode === 'play' && !list.length" class="state">
-      <template v-if="session.status === 'signed-in'">Nobody has published a story yet. Make the first one.</template>
+      <template v-if="session.status === 'signed-in'">{{ t.shelf.empty }}</template>
       <template v-else>
-        Published stories open once you sign in. A level somebody sent you by a link plays without it.
-        <SignInPrompt>Sign in to see every story.</SignInPrompt>
+        {{ t.shelf.guest }}
+        <SignInPrompt>{{ t.shelf.signIn }}</SignInPrompt>
       </template>
     </div>
 
@@ -44,8 +44,8 @@
       <ul v-if="group.items.length" class="grid">
         <li v-for="s in group.items" :key="s.id" class="card">
         <div class="cover" :style="coverStyle(s.cover)" @click="$emit('open', s.id, false)">
-          <span v-if="shelf?.owner && onShelf(s.id)?.openToGuests" class="badge open">видят гости</span>
-          <span class="badge">{{ chapters(s.id).length }} chapters · {{ levelCount(s.id) }} levels</span>
+          <span v-if="shelf?.owner && onShelf(s.id)?.openToGuests" class="badge open">{{ t.shelf.seen }}</span>
+          <span class="badge">{{ t.shelf.size(chapters(s.id).length, levelCount(s.id)) }}</span>
           <span v-if="mode === 'play'" class="progress">{{ done(s.id) }} / {{ levelCount(s.id) }}</span>
         </div>
         <div class="meta">
@@ -64,11 +64,11 @@
               <button
                 class="btn small" :class="intent === 'speedrun' ? 'sr primary' : 'primary'"
                 @click="$emit('open', s.id, intent === 'speedrun')"
-              >{{ intent === 'speedrun' ? 'Speedrun' : 'Play' }}</button>
+              >{{ intent === 'speedrun' ? t.speedrun : t.play }}</button>
               <button
                 class="btn small" :class="intent === 'speedrun' ? '' : 'sr'"
                 @click="$emit('open', s.id, intent !== 'speedrun')"
-              >{{ intent === 'speedrun' ? 'Play' : 'Speedrun' }}</button>
+              >{{ intent === 'speedrun' ? t.play : t.speedrun }}</button>
             </template>
             <!--
               Взять историю себе. Работает и с каноном: копия принадлежит
@@ -79,14 +79,14 @@
               v-if="mode === 'play' && releaseOf(s.id) && session.status === 'signed-in'"
               class="btn small" :disabled="forking === s.id"
               @click="fork(s)"
-            >{{ forking === s.id ? 'Копируем…' : 'Взять себе' }}</button>
+            >{{ forking === s.id ? t.shelf.taking : t.shelf.take }}</button>
             <button v-else-if="mode !== 'play'" class="btn small primary" @click="$emit('open', s.id)">Open</button>
             <!-- Витрину для гостей собирает владелец сайта; кто он, говорит сервер. -->
             <button
               v-if="mode === 'play' && shelf?.owner && onShelf(s.id)"
               class="btn small" :disabled="showing === s.id" :aria-pressed="onShelf(s.id).openToGuests"
               @click="toggleGuests(s)"
-            >{{ onShelf(s.id).openToGuests ? 'Скрыть от гостей' : 'Показать гостям' }}</button>
+            >{{ onShelf(s.id).openToGuests ? t.shelf.hide : t.shelf.show }}</button>
             <template v-if="mode === 'edit'">
               <button class="btn small" @click="cover(s)">Cover</button>
               <button class="btn small danger" @click="drop(s)">Delete</button>
@@ -114,6 +114,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import SignInPrompt from '../components/SignInPrompt.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as lib from '../core/library.js'
@@ -192,7 +193,7 @@ async function fork(s) {
 
   try {
     await forkRelease(releaseOf(s.id))
-    failed.value = `«${s.title}» скопирована к вам — откройте её в разделе Create.`
+    failed.value = t.shelf.taken(s.title)
   } catch (e) {
     failed.value = e.message
   } finally {
@@ -211,20 +212,20 @@ const groups = computed(() => {
   return [
     {
       key: 'canon',
-      title: 'Canon',
-      note: 'the way the story goes',
+      title: t.shelf.canon,
+      note: t.shelf.canonNote,
       items: list.value.filter((s) => canon.has(s.id)),
     },
     {
       key: 'published',
-      title: 'Published',
-      note: 'made by other people',
+      title: t.shelf.published,
+      note: t.shelf.publishedNote,
       items: list.value.filter((s) => !canon.has(s.id) && published.has(s.id)),
     },
     {
       key: 'drafts',
-      title: 'Your drafts',
-      note: 'not published — only you can play these',
+      title: t.shelf.drafts,
+      note: t.shelf.draftsNote,
       items: list.value.filter((s) => !canon.has(s.id) && !published.has(s.id)),
     },
   ]
@@ -273,9 +274,12 @@ async function load() {
 
     // Каждую историю подтягиваем целиком: без глав и уровней карточка знает
     // только заголовок, а список показывает, сколько внутри.
-    for (const story of [...fresh.canon, ...fresh.published]) {
-      await loadStory(story.id)
-    }
+    //
+    // Все разом, а не по очереди: на полке из двадцати историй ожидания
+    // складывались. И одна незагрузившаяся не прячет остальные.
+    const got = await Promise.allSettled([...fresh.canon, ...fresh.published].map((s) => loadStory(s.id)))
+    const lost = got.filter((g) => g.status === 'rejected').length
+    if (lost) failed.value = t.shelf.someFailed(lost)
 
     preview.value = fresh.preview
     refresh()

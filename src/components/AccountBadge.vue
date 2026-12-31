@@ -22,18 +22,19 @@
       <p class="who">{{ session.user.name }}</p>
       <p v-if="session.user.email" class="mail">{{ session.user.email }}</p>
       <button class="item" :disabled="busy" @click="leave">
-        {{ busy ? 'Signing out…' : 'Sign out' }}
+        {{ busy ? t.account.signingOut : t.account.signOut }}
       </button>
     </div>
   </div>
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { session, signOut } from '../core/session.js'
 import { queueState } from '../core/queue.js'
 
-const firstName = computed(() => (session.user?.name || '').split(' ')[0] || 'Account')
+const firstName = computed(() => (session.user?.name || '').split(' ')[0] || t.account.name)
 const open = ref(false)
 const busy = ref(false)
 
@@ -44,7 +45,7 @@ async function leave() {
   const pending = queueState.pending
 
   if (pending && !confirm(
-    `Не сохранено правок: ${pending}. Выход их потеряет. Всё равно выйти?`,
+    t.account.unsaved(pending),
   )) return
 
   busy.value = true

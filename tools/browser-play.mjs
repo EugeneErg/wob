@@ -37,7 +37,7 @@ await shot('shelf')
 // Форк канона: кнопка должна быть на карточке и работать.
 const forked = await page.evaluate(async () => {
   const card = [...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Три двери'))
-  const b = [...(card?.querySelectorAll('button') || [])].find((x) => x.textContent.includes('Взять себе'))
+  const b = [...(card?.querySelectorAll('button') || [])].find((x) => x.textContent.includes('Make a copy'))
   if (!b) return 'кнопки нет'
   b.click()
   return 'нажата'
@@ -50,7 +50,7 @@ await shot('forked')
 // Копия должна открываться непустой: содержимое до первой правки берётся из
 // базового релиза.
 await clickText('Menu').catch(() => {})
-await clickText('Create').catch(() => {})
+await clickText('Build').catch(() => {})
 await wait(1800)
 say('в редакторе: ' + await page.evaluate(() => {
   const card = [...document.querySelectorAll('.card')].find((c) => c.textContent.includes('fork'))

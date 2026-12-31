@@ -1,9 +1,9 @@
 <template>
   <div class="screen">
     <header class="bar">
-      <button class="btn ghost small" @click="$emit('back')">← Back</button>
-      <h2>Runs: {{ title }}</h2>
-      <span v-if="best" class="best">best {{ fmt(best.ticks, best.rate) }}</span>
+      <button class="btn ghost small" @click="$emit('back')">← {{ t.common.back }}</button>
+      <h2>{{ t.runs.title(title) }}</h2>
+      <span v-if="best" class="best">{{ t.runs.best }} {{ fmt(best.ticks, best.rate) }}</span>
     </header>
 
     <!--
@@ -13,18 +13,17 @@
       ones to watch back.
     -->
     <nav class="tabs">
-      <button class="tab" :class="{ on: tab === 'mine' }" @click="tab = 'mine'">My runs</button>
-      <button class="tab" :class="{ on: tab === 'board' }" @click="openBoard">Leaderboard</button>
+      <button class="tab" :class="{ on: tab === 'mine' }" @click="tab = 'mine'">{{ t.runs.mine }}</button>
+      <button class="tab" :class="{ on: tab === 'board' }" @click="openBoard">{{ t.runs.board }}</button>
     </nav>
 
     <section v-if="tab === 'board'" class="board">
       <p v-if="!releaseId" class="empty">
-        This is the author's draft, so there is no board: times only compare
-        within one published version.
+        {{ t.runs.draft }}
       </p>
-      <p v-else-if="boardLoading" class="empty">Loading the board…</p>
+      <p v-else-if="boardLoading" class="empty">{{ t.runs.boardLoading }}</p>
       <p v-else-if="boardError" class="empty err">{{ boardError }}</p>
-      <p v-else-if="!board.length" class="empty">Nobody has set a time here yet.</p>
+      <p v-else-if="!board.length" class="empty">{{ t.runs.boardEmpty }}</p>
 
       <ol v-else class="ranks">
         <li v-for="row in board" :key="row.recordId" class="rank">
@@ -36,40 +35,39 @@
             Nothing is verified until the replay worker exists, and a board that
             presented claims as checked facts would be lying by omission.
           -->
-          <i v-if="!row.verified" class="unchecked" title="Not yet re-run by the server">unverified</i>
+          <i v-if="!row.verified" class="unchecked" :title="t.runs.unverifiedWhy">{{ t.runs.unverified }}</i>
         </li>
       </ol>
 
       <p v-if="personalBest" class="mine">
-        Your best here: {{ fmt(personalBest.ticks, 60) }}
+        {{ t.runs.myBest }} {{ fmt(personalBest.ticks, 60) }}
       </p>
     </section>
 
     <template v-else>
 
     <p v-if="!loading && !list.length" class="empty">
-      Nothing here yet. Finish a level and the run records itself,
-      ready to watch back.
+      {{ t.runs.empty }}
     </p>
-    <p v-else-if="loading" class="empty">Reading recordings…</p>
+    <p v-else-if="loading" class="empty">{{ t.runs.loading }}</p>
 
     <ul v-else class="runs">
       <li v-for="r in list" :key="r.id" class="run" :class="{ best: best && r.id === best.id }">
         <div class="left">
           <span class="time">{{ fmt(r.ticks, r.rate) }}</span>
           <span class="tags">
-            <i v-if="r.speedrun" class="tag sr">speedrun</i>
-            <i v-else class="tag">playthrough</i>
+            <i v-if="r.speedrun" class="tag sr">{{ t.runs.speedrun }}</i>
+            <i v-else class="tag">{{ t.runs.playthrough }}</i>
             <i v-if="r.kind !== 'level'" class="tag">{{ r.category === '100' ? '100%' : 'any%' }}</i>
-            <i v-if="!r.finished" class="tag dim">unfinished</i>
-            <i v-if="r.clean === false" class="tag warn">rewound</i>
+            <i v-if="!r.finished" class="tag dim">{{ t.runs.unfinished }}</i>
+            <i v-if="r.clean === false" class="tag warn">{{ t.runs.rewound }}</i>
           </span>
         </div>
 
         <div class="mid">
           <span class="when">{{ when(r.at) }}</span>
-          <span v-if="r.segments" class="sub">{{ r.segments.length }} visits</span>
-          <span v-else-if="r.input" class="sub">{{ r.input.length / 4 }} inputs</span>
+          <span v-if="r.segments" class="sub">{{ t.runs.visits(r.segments.length) }}</span>
+          <span v-else-if="r.input" class="sub">{{ t.runs.inputs(r.input.length / 4) }}</span>
           <!-- A stale recording is neither hidden nor unplayable, just plainly
                marked: it was taken on a different version, so there is nothing
                to compare its time against today's records. -->
@@ -78,9 +76,9 @@
 
         <div class="right">
           <button class="btn small primary" :disabled="!playable(r)" @click="$emit('watch', r)">
-            Watch
+            {{ t.runs.watch }}
           </button>
-          <button class="btn small danger" @click="drop(r)">Delete</button>
+          <button class="btn small danger" @click="drop(r)">{{ t.common.delete }}</button>
         </div>
       </li>
     </ul>
@@ -89,6 +87,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { ref, computed, onMounted } from 'vue'
 import { runsFor, bestRun, removeRun, formatTime, checkRecord } from '../core/replays.js'
 import { leaderboard } from '../core/records.js'
@@ -128,7 +127,7 @@ async function openBoard() {
     board.value = data.board
     personalBest.value = data.personalBest
   } catch (e) {
-    boardError.value = `Could not load the board: ${e.message}`
+    boardError.value = t.runs.boardFailed(e.message)
   } finally {
     boardLoading.value = false
   }
@@ -163,17 +162,17 @@ const stale = (r) => {
 // There is nothing to watch only when there is no input recording at all
 const playable = (r) => !!(r.input?.length || r.segments?.length)
 
-const when = (t) => {
-  const d = new Date(t)
+const when = (at) => {
+  const d = new Date(at)
   const today = new Date()
   const sameDay = d.toDateString() === today.toDateString()
   return sameDay
-    ? `today ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-    : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+    ? t.runs.today(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)
+    : d.toLocaleDateString(t.locale, { day: 'numeric', month: 'short' })
 }
 
 async function drop(r) {
-  if (!confirm(`Delete the ${fmt(r.ticks, r.rate)} run?`)) return
+  if (!confirm(t.runs.sure(fmt(r.ticks, r.rate)))) return
   await removeRun(r.id)
   await load()
 }
