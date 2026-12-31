@@ -15,6 +15,7 @@
 // репозитория). Уровень может не меняться годами, но если поправили решатель,
 // старая запись всё равно пойдёт иначе. Поэтому запись хранит обе версии.
 
+import { words } from './words.js'
 import { story, chapter, level } from './library.js'
 
 // Версия правил симуляции. Поднимается вручную при любой правке физики или
@@ -158,13 +159,13 @@ export function checkRecord(rec) {
   if (rec.releaseId && !release(rec.releaseId)) {
     // Выпуска нет: он удалён или это чужая машина. Сверить запись не с чем,
     // и молча признать её годной нельзя — она может быть с чего угодно.
-    return { ok: false, why: 'release', text: 'The release this recording was made on is no longer available' }
+    return { ok: false, why: 'release', text: words.stale.release }
   }
   const now = rec.releaseId
     ? stampOfRelease(rec)
     : stampOf({ kind: rec.kind, targetId: rec.targetId })
-  if (rec.rules !== now.rules) return { ok: false, why: 'rules', text: 'This recording was made on a different physics version' }
-  if (rec.hash && now.hash && rec.hash !== now.hash) return { ok: false, why: 'content', text: 'The level has changed since then' }
+  if (rec.rules !== now.rules) return { ok: false, why: 'rules', text: words.stale.rules }
+  if (rec.hash && now.hash && rec.hash !== now.hash) return { ok: false, why: 'content', text: words.stale.content }
   return { ok: true }
 }
 

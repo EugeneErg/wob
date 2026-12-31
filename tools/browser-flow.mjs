@@ -60,7 +60,7 @@ await shot('menu')
 await click('Войти как разработчик')
 say('вошли как разработчик')
 
-await click('Create')
+await click('Build')
 await new Promise((r) => setTimeout(r, 900))
 say('экран создания открыт')
 await shot('picker')

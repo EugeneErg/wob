@@ -28,10 +28,18 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 }
 
+// Личные настройки разработчика из .env.local на экраны попадать не должны:
+// иначе проверка у него и в CI смотрит на разные экраны.
+process.env.VITE_DEV_LOGIN = ''
+process.env.VITE_GOOGLE_CLIENT_ID = ''
+
 const server = await createServer({
   server: { middlewareMode: true },
   appType: 'custom',
   logLevel: 'error',
+  // Браузера здесь нет, и собирать зависимости для него незачем: закрытый
+  // раньше срока сервер бросал эту сборку на полпути и сыпал ошибками.
+  optimizeDeps: { noDiscovery: true },
 })
 
 // Vue берём напрямую, а не через Vite: сам Vite грузит его как CommonJS и
@@ -54,6 +62,8 @@ seed(lib)
 const story = lib.stories()[0]
 const chapter = lib.chaptersOf(story.id)[0]
 const level = lib.level(chapter.nodes[0].levelId)
+
+const { words } = await server.ssrLoadModule('/src/core/words.js')
 
 // Что рисуем и с чем. Экраны берутся в обоих ладах, где это осмысленно:
 // игровом и редакторском — разметка у них разная, и сломаться может любая.
@@ -178,7 +188,7 @@ const draw = async (path, props) => {
 {
   const html = await draw('/src/views/ChapterMap.vue', { mode: 'play', chapterId: chapter.id })
   check('a chapter offers the choice too',
-    html.includes('Play through') && html.includes('Speedrun'))
+    html.includes(words.common.playThrough) && html.includes(words.speedrun))
 }
 {
   const html = await draw('/src/views/ChapterMap.vue', { mode: 'play', chapterId: chapter.id, speedrun: true })

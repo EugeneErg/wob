@@ -65,14 +65,12 @@ import '@fontsource/dela-gothic-one/cyrillic-400.css'
 import '@fontsource/dela-gothic-one/latin-400.css'
 import '@fontsource-variable/golos-text'
 import home from '../levels/home.json'
-import { wordsFor } from '../core/words.js'
+import { words as t } from '../core/words.js'
 import { lastSpot } from '../core/recent.js'
 import { chapter as getChapter, story as getStory } from '../core/library.js'
 import { devLogin, refresh, renderSignInButton, session, signInAsDeveloper } from '../core/session.js'
 
 defineEmits(['go', 'resume'])
-
-const t = wordsFor(globalThis.navigator?.language)
 
 const host = ref(null)
 

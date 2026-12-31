@@ -1,7 +1,7 @@
 <template>
   <div class="screen">
     <header class="bar">
-      <button class="btn ghost small" @click="$emit('back')">← Chapters</button>
+      <button class="btn ghost small" @click="$emit('back')">← {{ mode === 'edit' ? 'Chapters' : t.common.stories }}</button>
       <h2>{{ ch?.title }}</h2>
       <template v-if="mode === 'edit'">
         <button class="btn small" @click="hotOpen = !hotOpen">Pinned assets</button>
@@ -19,7 +19,7 @@
         <!-- The attempt clock. It only runs inside levels: the map produces no
              ticks, so choosing a branch and thinking cost nothing. -->
         <span v-if="run" class="igt" :class="{ sr: speedrun }">
-          {{ igt }}<i>{{ inStory ? 'whole story' : speedrun ? 'speedrun' : 'playthrough' }}</i>
+          {{ igt }}<i>{{ inStory ? t.map.whole : speedrun ? t.map.speedrun : t.map.playthrough }}</i>
         </span>
         <!--
           Выбора версии здесь больше нет, и это не потеря функции, а отказ от
@@ -39,14 +39,14 @@
           заставлял бы игрока отвечать на уже отвеченное.
         -->
         <template v-if="!run && !speedrun">
-          <button class="btn small primary" @click="$emit('start', false)">Play through</button>
-          <button class="btn small sr" @click="$emit('start', true)">Speedrun</button>
+          <button class="btn small primary" @click="$emit('start', false)">{{ t.common.playThrough }}</button>
+          <button class="btn small sr" @click="$emit('start', true)">{{ t.speedrun }}</button>
         </template>
         <button class="btn small" @click="$emit('runs', { kind: 'chapter', targetId: chapterId })">
-          Chapter runs
+          {{ t.map.chapterRuns }}
         </button>
         <button v-if="storyId" class="btn small" @click="$emit('runs', { kind: 'story', targetId: storyId })">
-          Story runs
+          {{ t.map.storyRuns }}
         </button>
       </template>
     </header>
@@ -126,7 +126,7 @@
           <span class="dot" />
           <!-- Название — у той, на которую показывают; почему сказано у `hot`. -->
           <span v-if="hot === n.id || sel === n.id" class="cap">
-            {{ capOf(n) }}<span v-if="isEnding(n)" class="fin">финал</span>
+            {{ capOf(n) }}<span v-if="isEnding(n)" class="fin">{{ t.map.ending }}</span>
             <span v-if="n.note" class="note">{{ n.note }}</span>
           </span>
         </button>
@@ -147,7 +147,7 @@
           v-for="d in doors" :key="d.key"
           class="door" :class="{ locked: !d.open }"
           :style="{ left: d.x + '%', top: d.y + '%' }"
-          :title="d.open ? `To ${d.title}` : `${d.title} — finish ${capOf(d.from)} first`"
+          :title="d.open ? t.map.to(d.title) : t.map.shut(d.title, capOf(d.from))"
           @pointerdown.stop
           @click.stop="d.open && $emit('chapter', d.chapterId)"
         >
@@ -169,12 +169,6 @@
             нигде: ошибся при создании — оставалось навсегда.
           -->
           <button class="item" @click="editing = selectedNode">Rename &amp; picture</button>
-          <!--
-            Название и картинка точки. Их спрашивают при создании и до сих пор
-            не давали изменить нигде: ошибся в имени — и оно оставалось таким
-            навсегда. Ролик здесь же, потому что у уровня он в конце.
-          -->
-          <button class="item" @click="editing = selectedNode">Rename & picture</button>
           <!--
             Начало истории назначается здесь, у самой точки. На доске это тоже
             можно — выделить главу и нажать узел «Story», — но там начало
@@ -230,13 +224,13 @@
                above, there is no choice: the level is part of that attempt and
                there is nothing to decide for it. -->
           <template v-if="speedrun">
-            <button class="item" @click="startLevel(selectedNode, false)">Continue the run</button>
+            <button class="item" @click="startLevel(selectedNode, false)">{{ t.map.go }}</button>
           </template>
           <template v-else>
-            <button class="item" @click="startLevel(selectedNode, false)">Play through</button>
-            <button class="item sr" @click="startLevel(selectedNode, true)">Speedrun this level</button>
+            <button class="item" @click="startLevel(selectedNode, false)">{{ t.common.playThrough }}</button>
+            <button class="item sr" @click="startLevel(selectedNode, true)">{{ t.map.levelRun }}</button>
           </template>
-          <button class="item" @click="$emit('runs', { kind: 'level', targetId: selectedNode.levelId })">My runs</button>
+          <button class="item" @click="$emit('runs', { kind: 'level', targetId: selectedNode.levelId })">{{ t.map.myRuns }}</button>
           <ShareLink
             v-if="releaseId && session.status === 'signed-in'"
             :key="selectedNode.levelId" :release-id="releaseId" :level-id="selectedNode.levelId"
@@ -244,7 +238,7 @@
         </div>
 
         <p v-if="!nodes.length" class="empty">
-          {{ mode === 'edit' ? 'Empty so far — add the first level.' : 'This chapter has no levels yet.' }}
+          {{ mode === 'edit' ? 'Empty so far — add the first level.' : t.map.empty }}
         </p>
       </div>
 
@@ -320,6 +314,7 @@
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { ref, computed } from 'vue'
 import * as lib from '../core/library.js'
 import {
@@ -591,7 +586,7 @@ const isLocked = (n) => {
 }
 
 const hint = computed(() => {
-  if (props.mode === 'play') return 'Open levels glow brighter. Click to play, press and hold for the menu with recorded runs.'
+  if (props.mode === 'play') return t.map.hint
   return 'Click a node for its menu, double-click to open it, drag to move it, shift-click a second node to draw a path.'
 })
 

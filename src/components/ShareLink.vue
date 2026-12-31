@@ -1,12 +1,13 @@
 <template>
   <span class="share">
-    <input v-if="address" class="address" readonly :value="address" aria-label="Link to this level" @focus="$event.target.select()" />
-    <button class="btn small" :disabled="busy" @click="share">{{ copied ? 'Copied' : 'Copy link' }}</button>
+    <input v-if="address" class="address" readonly :value="address" :aria-label="t.share.label" @focus="$event.target.select()" />
+    <button class="btn small" :disabled="busy" @click="share">{{ copied ? t.share.copied : t.share.copy }}</button>
     <span v-if="error" class="err">{{ error }}</span>
   </span>
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { ref } from 'vue'
 import { linkTo } from '../core/links.js'
 

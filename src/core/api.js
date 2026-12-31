@@ -30,11 +30,12 @@ async function ensureCsrf() {
 }
 
 export class ApiError extends Error {
-  constructor(status, code, message, payload) {
+  constructor(status, code, message, payload, retryAfter = null) {
     super(message)
     this.status = status
     this.code = code
     this.payload = payload
+    this.retryAfter = retryAfter   // через сколько секунд сервер просит вернуться
   }
 }
 
@@ -61,21 +62,33 @@ function announceUnauthorized() {
   for (const fn of unauthorized) fn()
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, again = false) {
   if (method !== 'GET') await ensureCsrf()
 
   const token = cookie('XSRF-TOKEN')
+  // Файл едет формой: Content-Type для неё выставляет сам браузер вместе с
+  // границей, и заданный вручную запрос сервер не разберёт.
+  const form = typeof FormData !== 'undefined' && body instanceof FormData
   const res = await fetch(path, {
     method,
     credentials: 'include',
     headers: {
       Accept: 'application/json',
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      // The cookie arrives url-encoded and is compared against the decoded value.
+      ...(body === undefined || form ? {} : { 'Content-Type': 'application/json' }),
+      // Laravel читает токен именно отсюда и сверяет с сессией. Кука
+      // url-закодирована, а заголовок должен быть раскодирован.
       ...(token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {}),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }),
   })
+
+  // Токен старше сессии. Берём свежий и повторяем один раз: жив вход — запрос
+  // пройдёт, а нет — придёт честный 401.
+  if (res.status === 419 && !again) {
+    await fetch('/sanctum/csrf-cookie', { credentials: 'include' })
+
+    return request(method, path, body, true)
+  }
 
   if (res.status === 204) return null
 
@@ -85,41 +98,20 @@ async function request(method, path, body) {
   if (!res.ok) {
     if (res.status === 401) announceUnauthorized()
     const err = data?.error || {}
-    throw new ApiError(res.status, err.code || 'error', err.message || `HTTP ${res.status}`, data)
+    throw new ApiError(
+      res.status, err.code || 'error', err.message || data?.message || `HTTP ${res.status}`, data,
+      Number(res.headers?.get('Retry-After')) || null,
+    )
   }
 
   return data
 }
 
-// Загрузка файла. Отдельно от request(), потому что тело здесь FormData:
-// Content-Type для неё выставляет сам браузер вместе с границей multipart, и
-// задать его вручную значит отправить запрос, который сервер не разберёт.
-async function upload(path, file) {
-  await ensureCsrf()
-  const token = cookie('XSRF-TOKEN')
+function upload(path, file) {
   const form = new FormData()
   form.append('file', file)
 
-  const res = await fetch(path, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {}),
-    },
-    body: form,
-  })
-
-  const text = await res.text()
-  const data = text ? JSON.parse(text) : null
-
-  if (!res.ok) {
-    if (res.status === 401) announceUnauthorized()
-    const err = data?.error || {}
-    throw new ApiError(res.status, err.code || 'error', err.message || `HTTP ${res.status}`, data)
-  }
-
-  return data
+  return request('POST', path, form)
 }
 
 export const api = {

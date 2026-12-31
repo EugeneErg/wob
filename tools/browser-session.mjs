@@ -40,7 +40,7 @@ say('после входа: ' + JSON.stringify(await state()))
 
 // Ходим кругами: именно на переходах вход и терялся.
 for (const round of [1, 2, 3]) {
-  await click('Create')
+  await click('Build')
   const inEditor = await state()
   await click('Menu')
   await click('Play')

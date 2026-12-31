@@ -39,8 +39,9 @@ export const queueState = {
   saving: false,
   // 'ok' | 'offline' | 'conflict' — что показать автору. Молчать здесь нельзя:
   // человек, уверенный, что работа сохранена, узнает обратное в худший момент.
-  status: 'ok',
+  status: 'ok', // ok | offline | conflict | signed-out
   error: null,
+  refused: null, // правка, которую сервер не принял; держится, пока автор не прочтёт
 }
 
 // Кто хочет знать об изменениях.
@@ -177,6 +178,29 @@ async function drain() {
           return
         }
 
+        // Отказ не правке, а нам: вход истёк. Правка цела и ждёт нового входа —
+        // раньше она считалась негодной, и протухшая сессия стирала очередь
+        // целиком, по одной записи за круг.
+        if (e instanceof ApiError && (e.status === 401 || e.status === 419)) {
+          blocked = true
+          queueState.status = 'signed-out'
+          queueState.error = e.message
+          announce()
+
+          return
+        }
+
+        // Слишком часто или слишком медленно. Тоже не про правку: ждём, сколько
+        // просят, и шлём её же.
+        if (e instanceof ApiError && (e.status === 429 || e.status === 408)) {
+          queueState.status = 'offline'
+          queueState.error = e.message
+          announce()
+          setTimeout(drain, (e.retryAfter || 5) * 1000)
+
+          return
+        }
+
         // Отказ, который не пройдёт никогда: уровня нет, доступа нет, тело не
         // принято. Повторять такое бессмысленно — правка застревает первой в
         // очереди и блокирует все, что за ней, повторяясь каждые две секунды до
@@ -190,8 +214,7 @@ async function drain() {
           queue.shift()
           write(KEY, queue)
           queueState.pending = queue.length
-          queueState.status = 'offline'
-          queueState.error = `Не сохранилось: ${e.message}`
+          queueState.refused = e.message
           announce()
           setTimeout(drain, 0)
 
@@ -242,6 +265,7 @@ export function forgetQueue() {
   write(KEY, queue)
   write(VERSIONS, {})
   blocked = false
+  queueState.refused = null
   queueState.pending = 0
   queueState.status = 'ok'
   queueState.error = null
@@ -266,7 +290,13 @@ export function discardStuck() {
   drain()
 }
 
-/** Попробовать снова — после конфликта, когда автор перечитал историю. */
+/** Автор прочёл, что правка не принята. */
+export function acknowledge() {
+  queueState.refused = null
+  announce()
+}
+
+/** Попробовать снова — после конфликта или нового входа. */
 export function retry() {
   blocked = false
   queueState.status = 'ok'

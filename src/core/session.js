@@ -8,7 +8,7 @@
 import { reactive } from 'vue'
 import { api, ApiError, onUnauthorized } from './api.js'
 import { setSignedIn } from './sync.js'
-import { forgetQueue } from './queue.js'
+import { forgetQueue, retry } from './queue.js'
 import { dropRemote } from './library.js'
 import { forgetCatalog } from './catalog.js'
 
@@ -49,6 +49,22 @@ function rememberUser(user) {
   }
 }
 
+// Чьи правки лежат в очереди. Имя стирается вместе с истёкшим входом, а очередь
+// его переживает: вошёл тот же человек — она едет дальше, другой — его чужие
+// правки не касаются.
+const AUTHOR = 'goo.queue.author'
+
+function resumeQueue(user) {
+  try {
+    const author = localStorage.getItem(AUTHOR)
+    localStorage.setItem(AUTHOR, user.id)
+    if (author && author !== user.id) forgetQueue()
+    else retry()
+  } catch {
+    retry()
+  }
+}
+
 const known = cachedUser()
 
 export const session = reactive({
@@ -57,7 +73,10 @@ export const session = reactive({
   error: null,
 })
 
-if (known) setSignedIn(true)
+if (known) {
+  setSignedIn(true)
+  try { localStorage.setItem(AUTHOR, known.id) } catch { /* см. rememberUser */ }
+}
 
 /*
  * Единственное, что отменяет память о входе.
@@ -131,6 +150,7 @@ export async function refresh({ force = false } = {}) {
     session.status = user ? 'signed-in' : 'anonymous'
     rememberUser(user)
     setSignedIn(!!user)
+    if (user) resumeQueue(user)
 
     return user
   } catch (e) {
@@ -166,6 +186,7 @@ async function initialise() {
         session.status = 'signed-in'
         rememberUser(user)
         setSignedIn(true)
+        resumeQueue(user)
       } catch (e) {
         session.error = e.message
       }
@@ -229,6 +250,7 @@ export async function signInAsDeveloper(email = 'author@wob.local') {
     session.status = 'signed-in'
     rememberUser(user)
     setSignedIn(true)
+    resumeQueue(user)
 
     return user
   } catch (e) {

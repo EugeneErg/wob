@@ -8,29 +8,35 @@
     очередь вставала, запросы уходили впустую, и автор продолжал рисовать в
     полной уверенности, что всё записывается.
   -->
-  <div v-if="show" class="save" :class="state.status">
-    <span v-if="state.status === 'conflict'">
-      Эта история изменилась в другом месте — правки не сохраняются.
-    </span>
-    <span v-else-if="state.status === 'offline'">Не сохранено — пробуем снова…</span>
-    <span v-else>Сохраняем…</span>
+  <div v-if="show" class="save" :class="state.refused ? 'conflict' : state.status">
+    <span v-if="state.refused">{{ t.save.refused(state.refused) }}</span>
+    <span v-else-if="state.status === 'conflict'">{{ t.save.conflict }}</span>
+    <div v-else-if="state.status === 'signed-out'">
+      {{ t.save.signedOut(state.pending) }}
+      <SignInPrompt>{{ t.save.signIn }}</SignInPrompt>
+    </div>
+    <span v-else-if="state.status === 'offline'">{{ t.save.offline }}</span>
+    <span v-else>{{ t.save.saving }}</span>
 
-    <template v-if="state.status === 'conflict'">
-      <button class="act" @click="reload">Обновить</button>
-      <button class="act quiet" @click="drop">Отбросить правку</button>
+    <button v-if="state.refused" class="act" @click="acknowledge">{{ t.save.ok }}</button>
+    <template v-else-if="state.status === 'conflict'">
+      <button class="act" @click="reload">{{ t.save.reload }}</button>
+      <button class="act quiet" @click="drop">{{ t.save.drop }}</button>
     </template>
   </div>
 </template>
 
 <script setup>
+import { words as t } from '../core/words.js'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { discardStuck, onQueueChange, queueState } from '../core/queue.js'
+import SignInPrompt from './SignInPrompt.vue'
+import { acknowledge, discardStuck, onQueueChange, queueState } from '../core/queue.js'
 
 const state = ref({ ...queueState })
 const stop = onQueueChange((next) => { state.value = next })
 onBeforeUnmount(stop)
 
-const show = computed(() => state.value.status !== 'ok' || state.value.pending > 0)
+const show = computed(() => state.value.status !== 'ok' || state.value.pending > 0 || state.value.refused)
 
 // Перечитать историю — это и есть выход из конфликта, а надёжнее всего
 // перечитывает её перезагрузка: содержимое приезжает с сервера при открытии
@@ -38,7 +44,7 @@ const show = computed(() => state.value.status !== 'ok' || state.value.pending >
 const reload = () => window.location.reload()
 
 const drop = () => {
-  if (confirm('Эта правка не сохранится. Отбросить её и продолжить?')) discardStuck()
+  if (confirm(t.save.sure)) discardStuck()
 }
 </script>
 
@@ -50,6 +56,7 @@ const drop = () => {
   background: rgba(11, 16, 20, 0.95); border: 1px solid var(--line); color: var(--muted);
 }
 .save.offline { border-color: rgba(224, 173, 107, 0.6); color: #e8c88f; }
+.save.signed-out { max-width: min(420px, calc(100vw - 24px)); border-radius: 14px; border-color: rgba(224, 173, 107, 0.6); color: #e8c88f; }
 .save.conflict { border-color: rgba(224, 115, 107, 0.7); color: #ffb9b2; }
 .act {
   font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer;

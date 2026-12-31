@@ -1,30 +1,49 @@
 <template>
   <div class="screen">
     <header class="head">
-      <button class="btn ghost" @click="$emit('back')">← Menu</button>
-      <h2>Settings</h2>
+      <button class="btn ghost" @click="$emit('back')">← {{ t.common.menu }}</button>
+      <h2>{{ t.settings }}</h2>
     </header>
 
     <section class="block">
-      <h3>Display</h3>
+      <h3>{{ t.prefs.sound }}</h3>
 
       <label class="field">
-        <span>Frames per second</span>
+        <span>{{ t.prefs.volume }} — {{ Math.round(volume * 100) }}%</span>
+        <input type="range" min="0" max="1" step="0.05" :value="volume" @input="setVolume(+$event.target.value)" />
+      </label>
+    </section>
+
+    <section class="block">
+      <h3>{{ t.prefs.display }}</h3>
+
+      <label class="field">
+        <span>{{ t.prefs.fps }}</span>
         <select :value="fpsCap" @change="setFps(+$event.target.value)">
-          <option v-for="f in FPS_OPTIONS" :key="f" :value="f">{{ fpsLabel(f) }}</option>
+          <option v-for="f in FPS_OPTIONS" :key="f" :value="f">{{ fpsLabel(f, t.prefs.unlimited) }}</option>
         </select>
       </label>
 
-      <p class="note">
-        The simulation always runs at 60 ticks per second, so this changes how
-        smooth the game looks and never what a run is worth.
-      </p>
+      <p class="note">{{ t.prefs.fpsNote }}</p>
+    </section>
+
+    <section class="block">
+      <h3>{{ t.prefs.language }}</h3>
+
+      <label class="field">
+        <select :value="settings().language" :aria-label="t.prefs.language" @change="setLanguage($event.target.value)">
+          <option v-for="[code, name] in LANGUAGES" :key="code" :value="code">{{ name || t.prefs.auto }}</option>
+        </select>
+      </label>
+
+      <p class="note">{{ t.prefs.languageNote }}</p>
     </section>
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
+import { LANGUAGES, words as t } from '../core/words.js'
 import { settings, setSetting, FPS_OPTIONS, fpsLabel } from '../core/settings.js'
 
 defineEmits(['back'])
@@ -33,6 +52,18 @@ const fpsCap = ref(settings().fpsCap)
 const setFps = (v) => {
   fpsCap.value = v
   setSetting('fpsCap', v)
+}
+
+const volume = ref(settings().volume)
+const setVolume = (v) => {
+  volume.value = v
+  setSetting('volume', v)
+}
+
+// The words are chosen once, when the page loads.
+const setLanguage = (code) => {
+  setSetting('language', code)
+  window.location.reload()
 }
 </script>
 

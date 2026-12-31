@@ -1,5 +1,5 @@
 <template>
-  <p v-if="loadingStory" class="loading">Loading…</p>
+  <p v-if="loadingStory" class="loading">{{ t.common.loading }}</p>
 
   <!--
     Один экран на все беды загрузки — истории, уровня, сохранения. Заголовок у
@@ -10,7 +10,7 @@
   -->
   <div v-else-if="storyError" class="loading">
     <p>{{ storyError }}</p>
-    <button class="btn" @click="storyError = null">Назад</button>
+    <button class="btn" @click="storyError = null">{{ t.common.back }}</button>
   </div>
 
   <MainMenu v-else-if="at === 'menu'" @go="go" @resume="resume" />
@@ -86,25 +86,24 @@
 
   <!-- The result of an attempt, shown over the map once the chain is done. -->
   <div v-if="finished" class="verdict">
-    <p class="eyebrow">{{ finished.kind === 'story' ? 'Story complete' : 'Chapter complete' }}</p>
+    <p class="eyebrow">{{ finished.kind === 'story' ? t.verdict.story : t.verdict.chapter }}</p>
     <h2>{{ finished.category === '100' ? '100%' : 'any%' }}</h2>
     <p class="time">{{ finished.time }}</p>
-    <p class="sub">{{ finished.segments }} level {{ finished.segments === 1 ? 'attempt' : 'attempts' }}</p>
-    <button class="btn primary" @click="finished = null">Nice</button>
+    <p class="sub">{{ t.verdict.visits(finished.segments) }}</p>
+    <button class="btn primary" @click="finished = null">{{ t.verdict.ok }}</button>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { words as t } from './core/words.js'
 import MainMenu from './views/MainMenu.vue'
 import SettingsView from './views/SettingsView.vue'
 import AwardsView from './views/AwardsView.vue'
 import SlotPicker from './views/SlotPicker.vue'
 import StoryPicker from './views/StoryPicker.vue'
-import StoryCanvas from './views/StoryCanvas.vue'
 import ChapterMap from './views/ChapterMap.vue'
 import GameView from './views/GameView.vue'
-import EditorView from './views/EditorView.vue'
 import RunsView from './views/RunsView.vue'
 import StoryView from './views/StoryView.vue'
 import SaveState from './components/SaveState.vue'
@@ -126,6 +125,10 @@ import { addressOf, codeFrom, openLink } from './core/links.js'
 import { reportProgress } from './core/sync.js'
 import { CATEGORY, SCOPE, submitRun } from './core/records.js'
 import { RULES_VERSION } from './core/releases.js'
+
+// Most visitors come to play, so the editor arrives when somebody opens it.
+const StoryCanvas = defineAsyncComponent(() => import('./views/StoryCanvas.vue'))
+const EditorView = defineAsyncComponent(() => import('./views/EditorView.vue'))
 
 const at = ref('menu')
 const mode = ref('play')
@@ -217,8 +220,8 @@ async function followLink() {
     at.value = 'game'
   } catch (e) {
     storyError.value = e.status === 404
-      ? 'По этой ссылке ничего нет. Возможно, она скопирована не целиком или уровень удалён.'
-      : 'Не удалось открыть уровень по ссылке. Попробуйте ещё раз.'
+      ? t.failed.linkEmpty
+      : t.failed.link
     forgetLink()
     at.value = 'menu'
   }
@@ -330,11 +333,11 @@ async function resume(spot) {
 
     // Гостю сервер отвечает «нет» и про живую историю, просто закрытую от него,
     // поэтому закладку теряет только вошедший: ему «нет» говорят всерьёз.
-    if (e.status !== 404) storyError.value = `Не удалось загрузить историю: ${e.message}`
+    if (e.status !== 404) storyError.value = t.failed.story(e.message)
     else if (session.status === 'signed-in') {
       forget()
-      storyError.value = 'Эта история больше не доступна.'
-    } else storyError.value = 'Эта история откроется после входа.'
+      storyError.value = t.failed.storyGone
+    } else storyError.value = t.failed.storyShut
 
     return
   }
@@ -366,7 +369,7 @@ async function openStory(id, speedrun = false) {
       await loadStory(id)
     } catch (e) {
       loadingStory.value = false
-      storyError.value = `Не удалось загрузить историю: ${e.message}`
+      storyError.value = t.failed.story(e.message)
 
       return
     }
@@ -502,8 +505,8 @@ function showStory() {
   if (enterActiveChapter()) return
 
   storyError.value = getStory(storyId.value)
-    ? 'В этом сохранении нет ни одной открытой главы. Возможно, версия истории, на которой оно начиналось, больше не существует — начните новый прогон.'
-    : 'Эта история больше недоступна: версия, на которой шёл прогон, удалена.'
+    ? t.failed.noChapters
+    : t.failed.versionGone
 
   at.value = 'stories'
 }
@@ -648,7 +651,7 @@ async function play(id, speedrun = false, node = null) {
     // Причина бывает двух родов: связь не дошла или уровень приехал пустым.
     // Разбирать их перед игроком незачем — делать ему в обоих случаях одно и
     // то же, — но и врать про связь, когда дело в содержимом, не стоит.
-    storyError.value = 'Не удалось открыть уровень. Попробуйте ещё раз.'
+    storyError.value = t.failed.level
 
     return
   }

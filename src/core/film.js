@@ -102,7 +102,7 @@ export function readFilm(text) {
  * Возвращает «остановить»: снимает звук и часы. Звать его обязательно — иначе
  * пропущенный ролик продолжит звучать за кадром.
  */
-export function playFilm(into, text) {
+export function playFilm(into, text, volume = 1) {
   const film = readFilm(text)
   if (!film) return () => {}
 
@@ -115,6 +115,7 @@ export function playFilm(into, text) {
   const sounds = film.sounds.map((s) => {
     const audio = new Audio(s.src)
     audio.loop = s.loop
+    audio.volume = volume
     audio.hidden = true
     into.append(audio)
 

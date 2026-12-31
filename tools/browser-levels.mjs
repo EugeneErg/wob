@@ -51,8 +51,8 @@ await shot('1-меню')
 say('вход: ' + (await clickText('Войти как разработчик') ? 'да' : 'кнопки нет'))
 await wait(1200)
 // Импортированная история — черновик в личной библиотеке, а витрина Play
-// показывает выпущенное. Идём через Create.
-say('create: ' + (await clickText('Create') ? 'да' : 'кнопки нет'))
+// показывает выпущенное. Идём через Build.
+say('create: ' + (await clickText('Build') ? 'да' : 'кнопки нет'))
 await wait(1500)
 await shot('2-витрина')
 say('на витрине: ' + (await labels()).slice(0, 8).join(' | '))

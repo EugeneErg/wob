@@ -97,7 +97,7 @@ const painted = computed(() => {
 const run = shallowRef(null)
 const scrub = shallowRef(null)
 // Звук живёт столько же, сколько холст: уровень закрыли — замолчал.
-const audio = new Audible()
+const audio = new Audible(undefined, () => settings().volume)
 // The ghost run. It advances by the same ticks as the main one, so the gap is
 // measured in ticks rather than in seconds off a clock.
 // Previewing the past during a live game.
