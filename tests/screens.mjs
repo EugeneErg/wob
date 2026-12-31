@@ -28,6 +28,11 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 }
 
+// Личные настройки разработчика из .env.local на экраны попадать не должны:
+// иначе проверка у него и в CI смотрит на разные экраны.
+process.env.VITE_DEV_LOGIN = ''
+process.env.VITE_GOOGLE_CLIENT_ID = ''
+
 const server = await createServer({
   server: { middlewareMode: true },
   appType: 'custom',
